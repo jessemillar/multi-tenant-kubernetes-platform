@@ -1,0 +1,137 @@
+{
+  "realm": "platform",
+  "displayName": "Platform",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 900,
+  "ssoSessionMaxLifespan": 28800,
+  "groups": [
+    {
+      "name": "platform-admins",
+      "path": "/platform-admins"
+    },
+    {
+      "name": "tenant-compycore",
+      "path": "/tenant-compycore"
+    },
+    {
+      "name": "tenant-globex",
+      "path": "/tenant-globex"
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "kubernetes",
+      "name": "Kubernetes API",
+      "description": "Public client used by kubectl via the oidc-login plugin.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "http://localhost:8000",
+        "http://localhost:8000/*",
+        "http://localhost:18000",
+        "http://localhost:18000/*"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "email",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "email",
+            "claim.name": "email",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "mike",
+      "email": "mike@compycore.example",
+      "firstName": "Mike",
+      "lastName": "Michaelson",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/tenant-compycore"
+      ]
+    },
+    {
+      "username": "bob",
+      "email": "bob@globex.example",
+      "firstName": "Bob",
+      "lastName": "Baxter",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/tenant-globex"
+      ]
+    },
+    {
+      "username": "pat",
+      "email": "pat@platform.example",
+      "firstName": "Pat",
+      "lastName": "Platform",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/platform-admins"
+      ]
+    }
+  ]
+}

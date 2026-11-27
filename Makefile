@@ -3,7 +3,7 @@
 
 # Pinned component versions. Plain KEY=value, so it parses as Make syntax here
 # and can be sourced by scripts/ too.
-include platform/versions.env
+include platform/config.env
 
 CLUSTER      ?= platform
 KIND_CONFIG  := platform/kind/cluster.yaml

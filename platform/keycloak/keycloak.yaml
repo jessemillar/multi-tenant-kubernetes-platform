@@ -1,0 +1,129 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keycloak
+  labels:
+    # The platform holds itself to the standard it enforces on tenants.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: keycloak
+spec:
+  type: NodePort
+  # Pinned, not allocated. The API server resolves
+  # keycloak.platform.local to this address via an /etc/hosts entry written
+  # onto the node immediately after cluster creation, which is possible only
+  # because the address is known ahead of time. See README.md.
+  clusterIP: 10.96.100.100
+  selector:
+    app: keycloak
+  ports:
+    - name: https
+      port: 8443
+      targetPort: 8443
+      # kind forwards host port 8443 here, which is how the browser reaches
+      # the login page. See platform/kind/cluster.yaml.
+      nodePort: 30443
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:KEYCLOAK_VERSION_PLACEHOLDER
+          args:
+            # Development mode: in-memory H2, relaxed hostname checks, no
+            # separate build step. The realm is re-imported on every start,
+            # which makes the cluster reproducible but means nothing created
+            # through the admin console survives a restart. Production would
+            # use `start --optimized` against PostgreSQL. Noted in the design
+            # doc as a deliberate limitation.
+            - start-dev
+            - --import-realm
+          env:
+            # Bootstrap admin for the Keycloak console itself. Not a tenant
+            # credential and not used by kubectl. Development only.
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: admin
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              value: admin
+            # Sets the public URL Keycloak advertises, which becomes the `iss`
+            # claim in every token and the base of the discovery document. It
+            # must match the API server's --oidc-issuer-url byte for byte.
+            - name: KC_HOSTNAME
+              value: https://keycloak.platform.local:8443
+            - name: KC_HTTPS_CERTIFICATE_FILE
+              value: /etc/keycloak/tls/tls.crt
+            - name: KC_HTTPS_CERTIFICATE_KEY_FILE
+              value: /etc/keycloak/tls/tls.key
+            # Health endpoints live on the separate management port from
+            # Keycloak 25 onward, not on the main HTTPS listener.
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: management
+              containerPort: 9000
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 9000
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 9000
+            initialDelaySeconds: 60
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              memory: 1536Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/keycloak/tls
+              readOnly: true
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            # Created by scripts/install-keycloak.sh from .local/certs, which
+            # is gitignored. Generated material never lands in the repo.
+            secretName: keycloak-tls
+        - name: realm
+          configMap:
+            name: keycloak-realm
