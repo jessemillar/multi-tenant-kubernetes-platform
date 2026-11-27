@@ -19,6 +19,38 @@ application compliant. A team that logs a PAN to stdout is non-compliant on a
 perfectly compliant platform. What the platform owes them is that the
 non-compliance is theirs alone and cannot spread.
 
+## Where the truth lives
+
+Three files answer three different questions, and keeping them apart is a
+deliberate choice rather than an accident of layout.
+
+| File | Answers |
+| --- | --- |
+| `platform/keycloak/realm-platform.json` | Who exists, and which groups they are in |
+| `tenants/<name>.yaml` | Which tenants exist, and their shape: quota, CDE status, network |
+| `platform/rbac/tenant-clusterrole.yaml` | What any tenant group may do inside its namespace |
+
+Someone joining a team is an identity change, not a cluster change. A tenant's
+quota changing is a cluster change, not an identity change. The permission
+model itself changes rarely and belongs to the platform team. Separating them
+means group membership can be managed by whoever runs the identity provider,
+with no cluster access at all, which is both an operational win and what PCI
+DSS requirement 7 expects of access administration.
+
+The realm JSON is a seed, not a database. Keycloak imports it at startup. In
+production the store is PostgreSQL and users arrive by federation from the
+corporate identity provider, with this file only bootstrapping the client and
+groups. It exists in this form so the platform can be reproduced with no
+external accounts.
+
+**The join between the three is a string.** The realm defines a group
+`tenant-compycore`. The chart derives the RoleBinding subject
+`oidc:tenant-compycore` from `name: compycore` in the tenant file. They match
+by convention, and nothing validates that they do. Onboarding a tenant whose
+group does not exist in the realm produces a healthy-looking namespace that
+nobody can reach, with no error anywhere. That gap is listed in the compliance
+write-up.
+
 ## Tenancy model
 
 **Decision: one namespace per tenant, with cardholder-data tenants pinned to
