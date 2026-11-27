@@ -11,7 +11,7 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster cilium keycloak kubeconfig status verify watch
+.PHONY: help up down certs cluster cilium keycloak kubeconfig onboard offboard status verify watch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -62,9 +62,37 @@ kubeconfig: ## Write a tenant kubeconfig, e.g. make kubeconfig USER_NAME=mike
 	@test -n "$(USER_NAME)" || { echo "Usage: make kubeconfig USER_NAME=mike"; exit 1; }
 	./scripts/gen-kubeconfig.sh $(USER_NAME)
 
+# Onboarding and offboarding act on the cluster. They deliberately do not
+# write or delete tenants/<name>.yaml: that file is the tenant, authored by a
+# human and reviewed in a pull request, which is where the change-control
+# record for granting someone access has to live.
+#
+# Once the ApplicationSet exists these become redundant: onboarding will be a
+# merged pull request adding tenants/<name>.yaml, and offboarding will be
+# deleting it, with Argo CD pruning whatever the file produced. They stay as
+# the direct path for local work and because the demo should not depend on a
+# git round trip.
+onboard: ## Onboard a tenant, e.g. make onboard TENANT=globex
+	@test -n "$(TENANT)" || { echo "Usage: make onboard TENANT=<name>"; exit 1; }
+	@test -f tenants/$(TENANT).yaml \
+		|| { echo "No tenants/$(TENANT).yaml. A tenant is that file."; exit 1; }
+	helm upgrade --install $(TENANT) charts/tenant -f tenants/$(TENANT).yaml
+
+offboard: ## Remove a tenant's resources, e.g. make offboard TENANT=globex
+	@test -n "$(TENANT)" || { echo "Usage: make offboard TENANT=<name>"; exit 1; }
+	helm uninstall $(TENANT)
+	@echo
+	@echo "Cluster resources removed. tenants/$(TENANT).yaml still exists, and"
+	@echo "deleting it is the real offboarding: under Argo CD that deletion is"
+	@echo "what triggers the prune, and it leaves a reviewable record of who"
+	@echo "removed the tenant and when."
+	@echo
+	@echo "The shared platform:tenant ClusterRole is untouched. It belongs to"
+	@echo "the platform, not to any one tenant."
+
 # Asserts rather than reports: exits non-zero if anything is wrong, so it is
-# usable as a gate. Distinct from `verify`, which will test that tenant
-# isolation is actually enforced rather than that the platform is running.
+# usable as a gate. Distinct from `verify`, which tests whether tenant
+# isolation is actually enforced rather than whether the platform is running.
 status: ## Check that the platform is healthy
 	@./scripts/health-check.sh
 

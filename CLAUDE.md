@@ -64,8 +64,28 @@ Likewise, `localhost:8443` looked like the obvious way for the API server to
 reach Keycloak. NodePorts are not reachable over `127.0.0.1` from the node
 itself. That was found by testing it, not by reading about it.
 
-`make status` asserts platform health. `make verify` will assert tenant
-isolation.
+`make status` asserts platform health. `make verify` asserts tenant isolation.
+
+### A negative test needs a positive control
+
+Most of these checks assert that something is impossible, and a check that
+passes for the wrong reason is worse than no check, because it buys confidence
+it has not earned. Both of the following happened here within an hour.
+
+`kubectl auth can-i create pods/exec` reads `TYPE/NAME` as a resource and a
+resource *name*, so it asks whether a pod called "exec" may be created.
+Subresources need `--subresource=exec`.
+
+A connection test to `127.0.0.1:1` inside a pod proved nothing, because
+loopback is not governed by NetworkPolicy and nothing listens on port 1. It
+could only ever pass.
+
+So: prove the thing is blocked **and** prove the equivalent permitted thing
+works. Traffic to another tenant must fail while traffic within the tenant
+succeeds. Blocked traffic alone would also pass against a CNI that dropped
+everything, which is a broken platform rather than a secure one.
+
+When a check is written, make it fail on purpose once.
 
 ## Wait for conditions, never sleep
 

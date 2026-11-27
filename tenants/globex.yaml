@@ -1,0 +1,21 @@
+# Tenant: globex
+#
+# Handles cardholder data, so this is the tenant that exercises the PCI path.
+#
+# Onboarding is this file existing. Offboarding is deleting it.
+
+name: globex
+
+# Puts globex inside the cardholder data environment.
+#
+# Today this labels the namespace and switches off internet egress. It does
+# not yet pin workloads to the reserved nodes: that needs a taint plus
+# admission-time mutation, which is still outstanding. The flag records intent
+# and the enforcement follows it, rather than the other way round.
+cde: true
+
+network:
+  # No unrestricted outbound from a namespace holding cardholder data.
+  # Unrestricted egress is how card data leaves, and PCI DSS requirement 1
+  # expects outbound traffic from the CDE to be explicitly justified.
+  allowInternetEgress: false

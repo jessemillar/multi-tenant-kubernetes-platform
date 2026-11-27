@@ -117,9 +117,119 @@ can_i no "exec into a running pod"   create pods --subresource=exec   -n "$NAMES
 can_i no "attach to a running pod"   create pods --subresource=attach -n "$NAMESPACE"
 echo
 
-# Still to add: network isolation between tenants, which needs real workloads
-# rather than an authorization question, and admission policy checks once
-# Kyverno is in.
+# ---------------------------------------------------------------------------
+# Network isolation
+#
+# The authorization checks above ask the API server a question. These send
+# actual packets, because NetworkPolicy is enforced by the CNI and not by the
+# API server. A policy applied to a CNI that ignores NetworkPolicy is accepted,
+# stored, and displayed by kubectl exactly like one being enforced.
+#
+# Both pods have to satisfy the restricted Pod Security Standard themselves,
+# which is why they run as a non-root user with capabilities dropped and serve
+# on a port above 1024. If Pod Security were not actually enforcing, these
+# would still work, so this is not a test of PSA, but it does mean the suite
+# cannot accidentally depend on privileges a tenant does not have.
+# ---------------------------------------------------------------------------
+
+PEER="${PEER:-globex}"
+PEER_NAMESPACE="tenant-$PEER"
+SERVER_POD=verify-server
+CLIENT_POD=verify-client
+HTTP_PORT=8080
+
+cleanup_workloads() {
+	kubectl -n "$PEER_NAMESPACE" delete pod "$SERVER_POD" --ignore-not-found --wait=false >/dev/null 2>&1
+	kubectl -n "$NAMESPACE" delete pod "$SERVER_POD" --ignore-not-found --wait=false >/dev/null 2>&1
+	kubectl -n "$NAMESPACE" delete pod "$CLIENT_POD" --ignore-not-found --wait=false >/dev/null 2>&1
+}
+
+# A pod that satisfies the restricted standard. busybox httpd serves /tmp on
+# an unprivileged port, which is enough to answer a request.
+test_pod() {
+	local name="$1" ns="$2" cmd="$3"
+	cat <<-EOF | kubectl apply -f - >/dev/null
+	apiVersion: v1
+	kind: Pod
+	metadata:
+	  name: $name
+	  namespace: $ns
+	  labels:
+	    app: $name
+	spec:
+	  terminationGracePeriodSeconds: 1
+	  securityContext:
+	    runAsNonRoot: true
+	    runAsUser: 1000
+	    seccompProfile:
+	      type: RuntimeDefault
+	  containers:
+	    - name: main
+	      image: busybox:1.36
+	      command: ["sh", "-c", "$cmd"]
+	      securityContext:
+	        allowPrivilegeEscalation: false
+	        capabilities:
+	          drop: ["ALL"]
+	EOF
+}
+
+if ! kubectl get namespace "$PEER_NAMESPACE" >/dev/null 2>&1; then
+	echo "Network isolation"
+	echo "  SKIP  no peer tenant '$PEER' to test against. Onboard one with:"
+	echo "        make onboard TENANT=$PEER"
+	echo
+else
+	echo "Network isolation (sending real packets, not asking the API server)"
+	trap cleanup_workloads EXIT
+	cleanup_workloads
+	sleep 2
+
+	SERVE="echo ok > /tmp/index.html && httpd -f -p $HTTP_PORT -h /tmp"
+	test_pod "$SERVER_POD" "$PEER_NAMESPACE" "$SERVE"
+	test_pod "$SERVER_POD" "$NAMESPACE"      "$SERVE"
+	test_pod "$CLIENT_POD" "$NAMESPACE"      "sleep 3600"
+
+	wait_ready() {
+		kubectl -n "$1" wait --for=condition=Ready "pod/$2" --timeout=90s >/dev/null 2>&1
+	}
+
+	ready=true
+	wait_ready "$PEER_NAMESPACE" "$SERVER_POD" || ready=false
+	wait_ready "$NAMESPACE"      "$SERVER_POD" || ready=false
+	wait_ready "$NAMESPACE"      "$CLIENT_POD" || ready=false
+
+	if [ "$ready" != true ]; then
+		fail "test workloads did not start. Pod Security or the quota may have rejected them."
+	else
+		PEER_IP=$(kubectl -n "$PEER_NAMESPACE" get pod "$SERVER_POD" -o jsonpath='{.status.podIP}')
+		OWN_IP=$(kubectl  -n "$NAMESPACE"      get pod "$SERVER_POD" -o jsonpath='{.status.podIP}')
+
+		reach() {
+			kubectl -n "$NAMESPACE" exec "$CLIENT_POD" -- \
+				wget -q -T 5 -O- "http://$1:$HTTP_PORT" >/dev/null 2>&1
+		}
+
+		# These two only mean something together. Blocked traffic alone would
+		# also pass against a CNI that dropped everything, which would be a
+		# broken platform rather than a secure one.
+
+		# A short timeout matters: a denied connection hangs rather than being
+		# refused, because the packet is dropped and nothing ever answers.
+		if reach "$PEER_IP"; then
+			fail "$TENANT reached $PEER across namespaces"
+		else
+			pass "$TENANT cannot reach $PEER"
+		fi
+
+		if reach "$OWN_IP"; then
+			pass "$TENANT can still reach its own pods"
+		else
+			fail "$TENANT cannot reach its own pods, so the default-deny is blanket-blocking"
+		fi
+	fi
+	echo
+fi
 
 if [ "$FAILED" -ne 0 ]; then
 	echo "Isolation is NOT intact."
