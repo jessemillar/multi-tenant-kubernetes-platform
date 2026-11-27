@@ -57,6 +57,15 @@ nodes:
               readOnly: true
               pathType: File
 
+      # Point kubeadm at a directory of patches it applies to the static pod
+      # manifests it generates. This is how the API server gets a hostAliases
+      # entry for the OIDC issuer, which it needs in order to resolve Keycloak
+      # at all. See platform/kind/patches/.
+      - |
+        kind: InitConfiguration
+        patches:
+          directory: /kind/patches
+
     extraMounts:
       # This has to land on the node before kubeadm writes the API server
       # manifest. If the path is missing when the static pod starts, the kubelet
@@ -65,6 +74,12 @@ nodes:
       # first.
       - hostPath: ./.local/certs/ca.crt
         containerPath: /etc/kubernetes/pki/keycloak-ca.crt
+        readOnly: true
+
+      # The static pod patches kubeadm applies during init, referenced by the
+      # InitConfiguration above.
+      - hostPath: ./platform/kind/patches
+        containerPath: /kind/patches
         readOnly: true
 
     extraPortMappings:

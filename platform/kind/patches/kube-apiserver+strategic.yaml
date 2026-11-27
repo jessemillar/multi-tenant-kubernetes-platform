@@ -1,0 +1,25 @@
+# Strategic merge patch applied by kubeadm to the kube-apiserver static pod.
+#
+# The API server has to resolve the OIDC issuer hostname in order to fetch
+# Keycloak's signing keys. It cannot use cluster DNS, because it is a
+# host-network static pod that starts before CoreDNS exists, and the node's
+# own DNS does not know the name.
+#
+# hostAliases is the declarative answer. kubelet appends these entries to the
+# hosts file it generates for the pod, including for host-network pods, so the
+# name resolves from the API server's very first start. No post-hoc file
+# editing and no restart.
+#
+# The address is the Keycloak Service's pinned ClusterIP. Pinning it is what
+# makes this possible: the alias has to be written before the cluster exists,
+# so the address cannot be one Kubernetes allocates later.
+#
+# Keep in sync with KEYCLOAK_CLUSTER_IP and KEYCLOAK_HOSTNAME in
+# platform/config.env.
+#
+# kubeadm resolves this file by name: <component>+<patchtype>.<ext>.
+spec:
+  hostAliases:
+    - ip: "10.96.100.100"
+      hostnames:
+        - keycloak.platform.local

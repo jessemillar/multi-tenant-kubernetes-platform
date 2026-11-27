@@ -11,15 +11,19 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster cilium status
+.PHONY: help up down certs cluster cilium keycloak kubeconfig status
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-up: certs cluster cilium ## Bring the whole platform up from scratch
+# Order matters and is not incidental. Certificates must exist before the
+# cluster, because the API server mounts the CA at creation time. Cilium must
+# precede Keycloak, because without a CNI no pod can get an IP.
+up: certs cluster cilium keycloak ## Bring the whole platform up from scratch
 	@echo
-	@echo "Platform is up."
+	@echo "Platform is up. Generate a tenant kubeconfig with:"
+	@echo "    make kubeconfig USER_NAME=mike"
 
 down: ## Tear the cluster down
 	kind delete cluster --name $(CLUSTER)
@@ -47,6 +51,16 @@ cilium: ## Install the CNI that actually enforces NetworkPolicy
 		--namespace kube-system \
 		-f platform/cilium/values.yaml \
 		--wait --timeout 5m
+
+keycloak: ## Deploy the identity provider
+	./scripts/install-keycloak.sh
+
+# USER_NAME rather than USER: make imports the environment, and the shell
+# already exports USER, so $(USER) would silently resolve to your login name
+# instead of being empty and tripping the guard below.
+kubeconfig: ## Write a tenant kubeconfig, e.g. make kubeconfig USER_NAME=mike
+	@test -n "$(USER_NAME)" || { echo "Usage: make kubeconfig USER_NAME=mike"; exit 1; }
+	./scripts/gen-kubeconfig.sh $(USER_NAME)
 
 status: ## Show cluster and platform health
 	@echo "=== nodes ==="
