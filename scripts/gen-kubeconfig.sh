@@ -85,11 +85,14 @@ clusters:
       server: $API_SERVER
       certificate-authority-data: $CLUSTER_CA
 contexts:
-  - name: platform
+  # Named for the user, not just the cluster, so a prompt showing the current
+  # context says which identity is active. Admin and tenant sessions are
+  # otherwise easy to confuse.
+  - name: $USER_NAME@platform
     context:
       cluster: platform
       user: $USER_NAME
-current-context: platform
+current-context: $USER_NAME@platform
 users:
   - name: $USER_NAME
     user:

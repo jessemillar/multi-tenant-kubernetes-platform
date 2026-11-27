@@ -196,6 +196,39 @@ containers rather than whatever a tag points at that day.
 Generated material, TLS keys in particular, is written to a gitignored
 `.local/` directory and never committed.
 
+## Onboarding and offboarding
+
+> Incomplete. The tenant chart and the ApplicationSet are not built yet.
+
+**Decision: a tenant is a YAML file in `tenants/`.** An Argo CD ApplicationSet
+with a git generator expands each file into a namespace, resource quota, limit
+range, RBAC bindings, default-deny network policies, Pod Security Admission
+labels, and an Argo CD AppProject. Onboarding is a merged pull request.
+Offboarding is a deleted file, with Argo CD pruning everything the file
+produced.
+
+That makes both operations reviewable, auditable, and revertible by people who
+are not cluster administrators, which matters for PCI change control. The
+record of who granted a tenant access, when, and who approved it is the git
+history rather than a ticket describing a manual `kubectl` session.
+
+### Credential distribution stops being a problem
+
+Each tenant user gets a kubeconfig from `scripts/gen-kubeconfig.sh`. It
+contains no credential, only the address of the cluster, two CA public
+certificates, and an instruction to run `kubectl oidc-login`.
+
+This is worth stating explicitly because of what it removes. Distributing a
+static token is itself a security control: it needs a confidential channel,
+rotation, an inventory of who holds which token, and revocation when someone
+leaves. None of that applies here. The file can be emailed, posted in Slack,
+or committed to the tenant's own repository, because holding it grants nothing
+without an interactive login against Keycloak.
+
+Access is granted and removed entirely through Keycloak group membership and
+the RBAC bindings generated from the tenant file. The kubeconfig never needs
+to be reissued or recalled.
+
 ## Still to write
 
 - Authorization: the RBAC model and why admission control is required alongside it
