@@ -11,7 +11,7 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster cilium keycloak kubeconfig status
+.PHONY: help up down certs cluster cilium keycloak kubeconfig status watch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -67,3 +67,10 @@ kubeconfig: ## Write a tenant kubeconfig, e.g. make kubeconfig USER_NAME=mike
 # isolation is actually enforced rather than that the platform is running.
 status: ## Check that the platform is healthy
 	@./scripts/health-check.sh
+
+# Run in a second pane during `make up`. Nodes stay NotReady until Cilium is
+# running, because Kubernetes will not call a node ready while nothing can
+# give its pods an IP. Connection errors in the first minute are expected:
+# kind is still building the nodes and there is no API server to ask yet.
+watch: ## Follow the cluster coming up, in a second pane
+	@watch -n1 'kubectl get nodes; echo; kubectl get pods -A'
