@@ -15,8 +15,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CERT_DIR="$REPO_ROOT/.local/certs"
+# shellcheck source=common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 FORCE=false
 if [ "${1:-}" = "--force" ]; then
@@ -40,11 +40,11 @@ openssl req -x509 -newkey rsa:4096 -nodes \
 	-addext "keyUsage=critical,keyCertSign,cRLSign" \
 	2>/dev/null
 
-echo "==> Generating Keycloak server certificate for keycloak.platform.local"
+echo "==> Generating Keycloak server certificate for $KEYCLOAK_HOSTNAME"
 openssl req -newkey rsa:2048 -nodes \
 	-keyout "$CERT_DIR/tls.key" \
 	-out "$CERT_DIR/tls.csr" \
-	-subj "/CN=keycloak.platform.local" \
+	-subj "/CN=$KEYCLOAK_HOSTNAME" \
 	2>/dev/null
 
 # Go's TLS stack, which both the API server and kubelogin use, ignores the CN
@@ -61,7 +61,8 @@ openssl x509 -req \
 	-CAcreateserial \
 	-out "$CERT_DIR/tls.crt" \
 	-days 365 \
-	-extfile <(printf 'subjectAltName=DNS:keycloak.platform.local,DNS:localhost,IP:127.0.0.1,IP:10.96.100.100\nextendedKeyUsage=serverAuth\n') \
+	-extfile <(printf 'subjectAltName=DNS:%s,DNS:localhost,IP:127.0.0.1,IP:%s\nextendedKeyUsage=serverAuth\n' \
+		"$KEYCLOAK_HOSTNAME" "$KEYCLOAK_CLUSTER_IP") \
 	2>/dev/null
 
 rm -f "$CERT_DIR/tls.csr" "$CERT_DIR/ca.srl"

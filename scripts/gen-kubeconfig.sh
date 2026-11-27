@@ -25,11 +25,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../platform/config.env
-source "$REPO_ROOT/platform/config.env"
-
-REALM_FILE="$REPO_ROOT/platform/keycloak/realm-platform.json"
+# shellcheck source=common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 # Read the users out of the realm rather than restating them. A hardcoded list
 # starts lying the moment someone adds a tenant.
@@ -50,15 +47,10 @@ if ! jq -e --arg u "$USER_NAME" '.users[] | select(.username == $u)' "$REALM_FIL
 	exit 1
 fi
 
-CERT_DIR="$REPO_ROOT/.local/certs"
 OUT="$REPO_ROOT/.local/kubeconfig-$USER_NAME"
-ISSUER="https://$KEYCLOAK_HOSTNAME:$KEYCLOAK_PORT/realms/platform"
-CONTEXT="kind-${CLUSTER:-platform}"
+CONTEXT="kind-$CLUSTER"
 
-if [ ! -f "$CERT_DIR/ca.crt" ]; then
-	echo "Missing $CERT_DIR/ca.crt. Run 'make certs' first." >&2
-	exit 1
-fi
+require_certs
 
 # Reuse the cluster's address and CA from the admin kubeconfig, but none of its
 # credentials.

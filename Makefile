@@ -62,9 +62,8 @@ kubeconfig: ## Write a tenant kubeconfig, e.g. make kubeconfig USER_NAME=mike
 	@test -n "$(USER_NAME)" || { echo "Usage: make kubeconfig USER_NAME=mike"; exit 1; }
 	./scripts/gen-kubeconfig.sh $(USER_NAME)
 
-status: ## Show cluster and platform health
-	@echo "=== nodes ==="
-	@kubectl get nodes
-	@echo
-	@echo "=== cilium ==="
-	@cilium-cli status --wait --wait-duration 1m
+# Asserts rather than reports: exits non-zero if anything is wrong, so it is
+# usable as a gate. Distinct from `verify`, which will test that tenant
+# isolation is actually enforced rather than that the platform is running.
+status: ## Check that the platform is healthy
+	@./scripts/health-check.sh

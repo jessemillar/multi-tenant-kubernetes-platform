@@ -12,18 +12,13 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../platform/config.env
-source "$REPO_ROOT/platform/config.env"
+# shellcheck source=common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-CERT_DIR="$REPO_ROOT/.local/certs"
 MANIFEST="$REPO_ROOT/platform/keycloak/keycloak.yaml"
-REALM="$REPO_ROOT/platform/keycloak/realm-platform.json"
+REALM="$REALM_FILE"
 
-if [ ! -f "$CERT_DIR/tls.crt" ]; then
-	echo "Missing $CERT_DIR/tls.crt. Run 'make certs' first." >&2
-	exit 1
-fi
+require_certs
 
 echo "==> Namespace"
 kubectl create namespace keycloak --dry-run=client -o yaml | kubectl apply -f -
@@ -45,19 +40,17 @@ sed "s|KEYCLOAK_VERSION_PLACEHOLDER|$KEYCLOAK_VERSION|" "$MANIFEST" | kubectl ap
 echo "==> Waiting for rollout"
 kubectl -n keycloak rollout status deployment/keycloak --timeout=5m
 
-ISSUER_URL="https://$KEYCLOAK_HOSTNAME:$KEYCLOAK_PORT/realms/platform"
-
 echo "==> Checking the discovery document"
 # This is the exact request the API server makes to find Keycloak's signing
 # keys. If the issuer it reports back does not match the API server's
 # --oidc-issuer-url character for character, every login will fail.
 REPORTED=$(curl -sS --cacert "$CERT_DIR/ca.crt" --retry 10 --retry-delay 2 --retry-all-errors \
-	"$ISSUER_URL/.well-known/openid-configuration" | jq -r '.issuer')
+	"$ISSUER/.well-known/openid-configuration" | jq -r '.issuer')
 
-if [ "$REPORTED" != "$ISSUER_URL" ]; then
+if [ "$REPORTED" != "$ISSUER" ]; then
 	echo >&2
 	echo "Issuer mismatch." >&2
-	echo "  expected: $ISSUER_URL" >&2
+	echo "  expected: $ISSUER" >&2
 	echo "  reported: $REPORTED" >&2
 	exit 1
 fi
