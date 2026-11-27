@@ -1,0 +1,29 @@
+# Cilium replaces kindnet, which is disabled in platform/kind/cluster.yaml.
+#
+# This is not a preference. kindnet does not implement NetworkPolicy, so the
+# tenant isolation requirement cannot be met with it: policies apply without
+# error and enforce nothing. Cilium enforces them in the kernel via eBPF.
+
+image:
+  # kind side-loads images onto the nodes. Always-pull would reach out to the
+  # registry on every restart and makes a from-scratch bring-up slower and
+  # dependent on the network.
+  pullPolicy: IfNotPresent
+
+operator:
+  image:
+    pullPolicy: IfNotPresent
+  # Defaults to 2 with anti-affinity across nodes. One is plenty for a
+  # three-node laptop cluster and leaves more headroom for tenant workloads.
+  replicas: 1
+
+ipam:
+  # Let Kubernetes hand each node a slice of the podSubnet declared in the kind
+  # config, rather than Cilium running its own allocator.
+  mode: kubernetes
+
+# kube-proxy is left in place. Cilium can replace it, which is faster and the
+# right call in production, but it changes how NodePort traffic is handled and
+# the Keycloak NodePort is on the critical path for logging in at all. Not
+# worth the risk here. Called out in docs/design.md.
+kubeProxyReplacement: false

@@ -66,6 +66,42 @@ Verify the plugin is visible before going further:
 kubectl oidc-login --version
 ```
 
+### Host entry
+
+One line has to be added to your machine's `/etc/hosts`. This is the only step
+in the whole setup that needs root:
+
+```bash
+echo "127.0.0.1 keycloak.platform.local" | sudo tee -a /etc/hosts
+```
+
+**Why this is necessary.** An OIDC token carries the URL of whoever issued it,
+and the API server rejects any token whose issuer string does not match its
+own configuration byte for byte. So Keycloak must be reachable at one identical
+URL from two places that sit in different network namespaces: your browser, on
+the host, and the API server, inside the cluster. A single hostname resolved
+differently on each side is what makes that possible.
+
+| Resolved from | Points at | How traffic gets there |
+| --- | --- | --- |
+| Your machine | `127.0.0.1` | kind forwards host port 8443 to the node's NodePort 30443 |
+| The cluster node | `10.96.100.100` | directly to Keycloak's Service, whose ClusterIP is pinned to that address |
+
+The node side of this is handled automatically during `make up`. Only the host
+side needs you.
+
+Alternatives were considered and rejected. Raw node IPs work but are not stable
+across a cluster rebuild, and the API server needs the issuer URL at creation
+time, before any node exists. A public wildcard domain such as `localtest.me`
+would remove the sudo step but makes a local cluster depend on third-party DNS
+resolution. NodePorts are not reachable over `127.0.0.1` from the node itself,
+which is hardening from CVE-2020-8558, so the obvious `localhost` approach does
+not work either.
+
+`make down` prints a reminder to remove the line. It is not removed for you,
+since editing `/etc/hosts` on your behalf is not something a teardown script
+should be doing silently.
+
 ## Setup
 
 Not yet written.

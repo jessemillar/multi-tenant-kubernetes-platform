@@ -40,16 +40,20 @@ openssl req -x509 -newkey rsa:4096 -nodes \
 	-addext "keyUsage=critical,keyCertSign,cRLSign" \
 	2>/dev/null
 
-echo "==> Generating Keycloak server certificate for localhost"
+echo "==> Generating Keycloak server certificate for keycloak.platform.local"
 openssl req -newkey rsa:2048 -nodes \
 	-keyout "$CERT_DIR/tls.key" \
 	-out "$CERT_DIR/tls.csr" \
-	-subj "/CN=localhost" \
+	-subj "/CN=keycloak.platform.local" \
 	2>/dev/null
 
-# The SAN has to carry both the name and the literal address. Go's TLS stack,
-# which both the API server and kubelogin use, ignores the CN entirely and
-# matches on SANs only.
+# Go's TLS stack, which both the API server and kubelogin use, ignores the CN
+# entirely and matches on SANs only.
+#
+# keycloak.platform.local is the name in the issuer URL, so it is the only one
+# that strictly has to be here. The rest are for debugging by hand: the pinned
+# ClusterIP is how the node reaches the Service, and localhost is how the host
+# reaches it through the kind port mapping.
 openssl x509 -req \
 	-in "$CERT_DIR/tls.csr" \
 	-CA "$CERT_DIR/ca.crt" \
@@ -57,7 +61,7 @@ openssl x509 -req \
 	-CAcreateserial \
 	-out "$CERT_DIR/tls.crt" \
 	-days 365 \
-	-extfile <(printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n') \
+	-extfile <(printf 'subjectAltName=DNS:keycloak.platform.local,DNS:localhost,IP:127.0.0.1,IP:10.96.100.100\nextendedKeyUsage=serverAuth\n') \
 	2>/dev/null
 
 rm -f "$CERT_DIR/tls.csr" "$CERT_DIR/ca.srl"

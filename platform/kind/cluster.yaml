@@ -21,13 +21,20 @@ nodes:
         kind: ClusterConfiguration
         apiServer:
           extraArgs:
-            # Both this process and the user's browser reach Keycloak at
-            # localhost:8443. The API server is a static pod on the host
-            # network, so its localhost is the node's, where the NodePort
-            # listens. The browser gets there through extraPortMappings below.
-            # The issuer string in a token must match this exactly.
+            # The issuer string must be byte-identical everywhere, but the
+            # browser and the API server sit in different network namespaces,
+            # so one name is resolved two ways:
+            #
+            #   laptop -> 127.0.0.1, where extraPortMappings below forwards
+            #             host 8443 to the node's NodePort 30443
+            #   node   -> the Service's pinned ClusterIP 10.96.100.100:8443
+            #
+            # NodePorts are not reachable over 127.0.0.1 from the node itself
+            # (CVE-2020-8558 hardening), which is why the node side goes to the
+            # ClusterIP rather than to localhost. The ClusterIP is pinned in
+            # the Service so this entry can be written ahead of time.
             - name: oidc-issuer-url
-              value: https://localhost:8443/realms/platform
+              value: https://keycloak.platform.local:8443/realms/platform
             - name: oidc-client-id
               value: kubernetes
             - name: oidc-username-claim
