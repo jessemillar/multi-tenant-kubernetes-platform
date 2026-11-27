@@ -1,0 +1,76 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: platform
+
+networking:
+  # kindnet, kind's default CNI, does not enforce NetworkPolicy. Applying a
+  # default-deny policy against it succeeds, reports no error, and blocks
+  # nothing. Tenant network isolation would be fiction. Cilium is installed
+  # immediately after cluster creation to take its place.
+  disableDefaultCNI: true
+  podSubnet: "10.244.0.0/16"
+
+nodes:
+  - role: control-plane
+
+    kubeadmConfigPatches:
+      # Kubernetes 1.31 moved kubeadm to v1beta4, where extraArgs became a list
+      # of name/value pairs rather than a map. kind 0.33 ships 1.37, so this is
+      # the list form.
+      - |
+        kind: ClusterConfiguration
+        apiServer:
+          extraArgs:
+            # Both this process and the user's browser reach Keycloak at
+            # localhost:8443. The API server is a static pod on the host
+            # network, so its localhost is the node's, where the NodePort
+            # listens. The browser gets there through extraPortMappings below.
+            # The issuer string in a token must match this exactly.
+            - name: oidc-issuer-url
+              value: https://localhost:8443/realms/platform
+            - name: oidc-client-id
+              value: kubernetes
+            - name: oidc-username-claim
+              value: email
+            # Prefixing keeps OIDC identities in their own namespace so they can
+            # never collide with a service account or a client certificate
+            # subject.
+            - name: oidc-username-prefix
+              value: "oidc:"
+            - name: oidc-groups-claim
+              value: groups
+            - name: oidc-groups-prefix
+              value: "oidc:"
+            - name: oidc-ca-file
+              value: /etc/kubernetes/pki/keycloak-ca.crt
+          extraVolumes:
+            - name: keycloak-ca
+              hostPath: /etc/kubernetes/pki/keycloak-ca.crt
+              mountPath: /etc/kubernetes/pki/keycloak-ca.crt
+              readOnly: true
+              pathType: File
+
+    extraMounts:
+      # This has to land on the node before kubeadm writes the API server
+      # manifest. If the path is missing when the static pod starts, the kubelet
+      # creates a directory there to satisfy the mount and the API server
+      # crash-loops on a CA file that is not a file. Run scripts/gen-certs.sh
+      # first.
+      - hostPath: ./.local/certs/ca.crt
+        containerPath: /etc/kubernetes/pki/keycloak-ca.crt
+        readOnly: true
+
+    extraPortMappings:
+      # Keycloak's NodePort, published so the browser can complete the login.
+      - containerPort: 30443
+        hostPort: 8443
+        protocol: TCP
+
+  - role: worker
+
+  - role: worker
+    # Tenants handling cardholder data are pinned here, keeping the PCI DSS
+    # cardholder data environment down to a known set of nodes rather than
+    # every node in the cluster. See docs/design.md.
+    labels:
+      platform.local/zone: cde

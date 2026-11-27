@@ -1,0 +1,3 @@
+# Generated local state: TLS material, kubeconfigs, scratch output.
+# Nothing in here is reproducible input, and some of it is secret.
+.local/
