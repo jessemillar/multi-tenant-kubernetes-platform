@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+
+    # Pod Security Admission, enforcing the restricted standard.
+    #
+    # This is built into the API server and needs no policy engine. It blocks
+    # privileged containers, host namespaces, host path volumes, privilege
+    # escalation, and running as root, which is most of "tenants cannot create
+    # namespaced resources that could break isolation".
+    #
+    # enforce rejects, audit records in the audit log, warn tells the user at
+    # apply time. All three are set to the same level so a tenant is told
+    # immediately rather than discovering it from a failed rollout.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

@@ -1,0 +1,124 @@
+{{- /*
+Network isolation for this tenant.
+
+Tenants can read these but not write them. A tenant able to delete its own
+default-deny policy can opt out of isolation entirely, which is why write
+access to networkpolicies is absent from the platform:tenant ClusterRole.
+
+Kubernetes NetworkPolicy is additive and has no deny rule. A policy selecting
+a pod switches that pod from allow-all to deny-all for the listed policy
+types, and every other policy selecting it then adds permitted traffic back.
+So the default-deny below is not a rule that blocks anything, it is the
+absence of any allowance combined with something selecting every pod.
+*/ -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+spec:
+  # Empty selector means every pod in the namespace.
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    # Without this nothing resolves and every workload fails in a way that
+    # looks like anything except a network policy. Denying egress denies DNS,
+    # and DNS failures surface as connection timeouts to names rather than as
+    # permission errors.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- if .Values.network.allowSameNamespace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+spec:
+  # A tenant's own pods talking to each other. Almost always wanted: without
+  # it a tenant's frontend cannot reach its own backend.
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector: {}
+  egress:
+    - to:
+        - podSelector: {}
+{{- end }}
+{{- if .Values.network.allowInternetEgress }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-internet-egress
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    # Everything except private address space, so "the internet" does not
+    # quietly include every other tenant and the node network. The exceptions
+    # are what make this an egress allowance rather than a hole straight
+    # through the isolation above. See network.privateRanges in values.yaml.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml .Values.network.privateRanges | nindent 14 }}
+{{- end }}
+{{- range $ns := .Values.network.allowIngressFromNamespaces }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ printf "allow-from-%s" $ns }}
+  namespace: {{ include "tenant.namespace" $ }}
+  labels:
+    {{- include "tenant.labels" $ | nindent 4 }}
+spec:
+  # An explicit, platform-owned exception. "Tenant workloads cannot talk to
+  # each other unless explicitly allowed" means this file, reviewed in a pull
+  # request, rather than a tenant granting itself access.
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $ns }}
+{{- end }}

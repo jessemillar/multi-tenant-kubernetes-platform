@@ -1,0 +1,112 @@
+# Defaults for a tenant. Each tenant overrides what it needs in tenants/<name>.yaml.
+#
+# A tenant that accepts every default needs to set only `name`.
+
+# Short tenant identifier. Becomes the namespace (tenant-<name>) and the
+# default Keycloak group (tenant-<name>). Required, and the only field a
+# tenant accepting every default needs to set.
+name: ""
+
+# Does this tenant store, process, or transmit cardholder data?
+#
+# True pins its workloads to nodes reserved for the cardholder data
+# environment. That is scope reduction, not performance: an auditor can argue
+# every workload sharing a node with cardholder data is inside the CDE,
+# because the kubelet and container runtime run as root outside any container
+# and can read every pod on the node. Keeping the CDE to a known set of nodes
+# is what keeps quarterly scanning and penetration testing bounded.
+cde: false
+
+# Prefix the API server adds to every group from the identity provider, set by
+# --oidc-groups-prefix in platform/kind/cluster.yaml. It exists so OIDC groups
+# can never collide with a built-in group such as system:masters.
+groupPrefix: "oidc:"
+
+# Who gets what, inside this tenant's namespace only.
+#
+# Each entry binds one identity-provider group to one ClusterRole via a
+# RoleBinding. A ClusterRole is only a definition of permissions; the
+# RoleBinding is what confines it to this namespace.
+#
+# A list rather than a single value so additional tiers, a read-only viewer
+# role for example, are a new entry rather than a restructuring.
+accessTiers:
+  - clusterRole: platform:tenant
+    # Defaults to tenant-<name> when empty.
+    group: ""
+
+# Ceiling on what this tenant can consume, so one tenant cannot starve the
+# others. Enforced by a ResourceQuota.
+#
+# Sized against the real host, not against what Kubernetes reports. Each kind
+# node claims the full capacity of the machine, so a three-node cluster
+# appears to have 48 cores and 90Gi when there is one laptop with 16 and 30.
+# Quotas derived from reported node capacity would be meaningless, and the
+# scheduler would admit far more than the machine can run, producing CPU
+# throttling and OOM kills rather than honest Pending pods.
+#
+# At 2 cores and 4Gi of requests, three tenants reserve 6 cores and 12Gi,
+# which coexists with the platform's own workloads. Fifteen tenants would not
+# fit, which is the correct signal that real nodes are needed. Production
+# sizing is driven by actual node capacity and observed workload, which is a
+# conversation to have per tenant rather than a default to guess at.
+quota:
+  requestsCpu: "2"
+  requestsMemory: 4Gi
+  limitsCpu: "4"
+  limitsMemory: 8Gi
+  pods: "20"
+  persistentVolumeClaims: "10"
+  services: "20"
+  secrets: "40"
+  configMaps: "40"
+
+# Per-container defaults and bounds, enforced by a LimitRange.
+#
+# These matter more than they look. A ResourceQuota covering requests causes
+# the API server to reject any pod that does not declare them, so without
+# defaults a tenant's very first deployment fails with an error that does not
+# obviously point at the quota.
+#
+# Twenty pods at the default 50m request is 1 core, half the quota, so a
+# tenant deploying ordinary workloads never hits the ceiling by accident. The
+# per-container maximum sits below the namespace total on purpose: one
+# container cannot consume the whole tenant's allowance.
+limits:
+  defaultRequestCpu: 50m
+  defaultRequestMemory: 64Mi
+  defaultLimitCpu: 500m
+  defaultLimitMemory: 512Mi
+  maxCpu: "2"
+  maxMemory: 4Gi
+
+network:
+  # Namespaces this tenant may receive traffic from, beyond its own. Empty
+  # means no cross-tenant traffic at all, which is the default and the point.
+  # Platform-owned: tenants can read their policies but not write them.
+  allowIngressFromNamespaces: []
+
+  # Allow pods in this namespace to reach each other. Almost always wanted:
+  # without it a tenant's own frontend cannot reach its own backend.
+  allowSameNamespace: true
+
+  # Allow egress to the public internet. Off for cardholder data tenants,
+  # where unrestricted outbound is how data leaves.
+  allowInternetEgress: true
+
+  # Subtracted from the internet egress allowance above. These are the
+  # RFC 1918 private ranges, and they are the difference between "may reach
+  # the internet" and "may reach anything at all".
+  #
+  # Every internal network sits inside them: the pod subnet (10.244.0.0/16),
+  # the service CIDR (10.96.0.0/16), and the node network (172.18.0.0/16 on
+  # kind). Omit them and a tenant granted internet access can also reach
+  # every other tenant, which would quietly undo the default-deny policy.
+  #
+  # Surfaced here rather than buried in a template because it is a security
+  # boundary, and because a site with corporate networks on unusual ranges
+  # would need to add them.
+  privateRanges:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16

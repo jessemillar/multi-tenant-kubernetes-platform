@@ -1,0 +1,10 @@
+apiVersion: v2
+name: tenant
+description: >-
+  Everything that makes a tenant exist: a namespace, the RBAC binding its
+  people to it, resource limits, and default-deny network isolation.
+  Rendered once per tenant from a values file in tenants/. Installed directly
+  with Helm during development, and rendered by Argo CD in the GitOps path,
+  which applies the output rather than creating a Helm release.
+type: application
+version: 0.1.0

@@ -1,0 +1,8 @@
+# Tenant: compycore
+#
+# Onboarding is this file existing. Offboarding is deleting it.
+#
+# Everything not set here takes the default from charts/tenant/values.yaml,
+# so a tenant with ordinary needs is a single line.
+
+name: compycore

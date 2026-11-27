@@ -1,0 +1,60 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tenant
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+spec:
+  hard:
+    requests.cpu: {{ .Values.quota.requestsCpu | quote }}
+    requests.memory: {{ .Values.quota.requestsMemory | quote }}
+    limits.cpu: {{ .Values.quota.limitsCpu | quote }}
+    limits.memory: {{ .Values.quota.limitsMemory | quote }}
+    pods: {{ .Values.quota.pods | quote }}
+    persistentvolumeclaims: {{ .Values.quota.persistentVolumeClaims | quote }}
+    services: {{ .Values.quota.services | quote }}
+    secrets: {{ .Values.quota.secrets | quote }}
+    configmaps: {{ .Values.quota.configMaps | quote }}
+
+    # Quotas are not only about resource consumption. Capping these object
+    # types at zero is a declarative way to forbid them outright, enforced by
+    # the API server with no policy engine involved.
+    #
+    # A NodePort binds a port on every node, reachable from outside the
+    # cluster and bypassing ingress entirely, which is one of the clearest
+    # ways a tenant could break isolation. A LoadBalancer asks the cloud
+    # provider for a public address and a bill.
+    #
+    # Both are also covered by Kyverno policies, deliberately. Two independent
+    # mechanisms, so a gap in one does not open the door.
+    services.nodeports: "0"
+    services.loadbalancers: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tenant
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+spec:
+  limits:
+    - type: Container
+
+      # Applied to any container that does not set its own. Without these a
+      # tenant's first deployment is rejected outright, because a
+      # ResourceQuota covering requests makes declaring them mandatory, and
+      # the resulting error does not obviously point at the quota.
+      defaultRequest:
+        cpu: {{ .Values.limits.defaultRequestCpu | quote }}
+        memory: {{ .Values.limits.defaultRequestMemory | quote }}
+      default:
+        cpu: {{ .Values.limits.defaultLimitCpu | quote }}
+        memory: {{ .Values.limits.defaultLimitMemory | quote }}
+
+      # Ceiling for a single container, set below the namespace total so one
+      # container cannot consume the tenant's entire allowance.
+      max:
+        cpu: {{ .Values.limits.maxCpu | quote }}
+        memory: {{ .Values.limits.maxMemory | quote }}

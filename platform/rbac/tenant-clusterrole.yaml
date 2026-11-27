@@ -1,0 +1,103 @@
+# What a tenant may do inside their own namespace.
+#
+# This is a ClusterRole that is never bound with a ClusterRoleBinding. Each
+# tenant gets a RoleBinding, which confines these permissions to that tenant's
+# namespace. The ClusterRole is only a reusable definition, so the rule list
+# below exists once rather than being copied into every tenant's manifests.
+#
+# Kubernetes RBAC is purely additive. There is no deny rule. Anything absent
+# from this list is already forbidden, so the interesting content is what is
+# missing and why.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: platform:tenant
+  labels:
+    platform.local/managed-by: platform
+rules:
+  # Core workload resources. The day-to-day surface an application team needs.
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - pods/portforward
+      - services
+      - endpoints
+      - configmaps
+      - persistentvolumeclaims
+      - events
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Secrets are separated only to make the grant visible during review. A
+  # tenant must manage their own secrets, and the RoleBinding keeps that to
+  # their namespace. Cross-namespace reads are impossible: a RoleBinding
+  # cannot reach outside the namespace it lives in.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Read-only on the guardrails. Tenants should be able to see why they were
+  # throttled or denied without being able to change the answer.
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["get", "list", "watch"]
+
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch"]
+
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["get", "list", "watch"]
+
+# Deliberately absent, each for a specific reason:
+#
+#   networkpolicies, write
+#     A tenant that can delete its own default-deny policy can opt out of
+#     network isolation entirely. The platform owns these.
+#
+#   resourcequotas and limitranges, write
+#     A tenant that can edit its own quota has no quota.
+#
+#   roles and rolebindings, write
+#     RBAC's escalation prevention stops a tenant granting more than it holds,
+#     but it could still bind its full rights to a ServiceAccount, which then
+#     acts without an expiring OIDC token and outside any audit trail tied to
+#     a human. Readable so tenants can see their own permissions.
+#
+#   serviceaccounts, write
+#     Same reasoning. Reintroducing this needs a Kyverno policy constraining
+#     what the account may be used for.
+#
+#   pods/exec
+#     A shell in a running pod bypasses every admission policy applied at
+#     create time, and in a PCI cardholder data environment it is direct
+#     access to live data. Deliberately omitted. A real platform would grant
+#     it through a separate, audited break-glass role.
+#
+#   namespaces, nodes, persistentvolumes, customresourcedefinitions,
+#   clusterroles, clusterrolebindings, validatingwebhookconfigurations
+#     Cluster-scoped. A RoleBinding cannot grant them at all, so these are
+#     unreachable by construction rather than by omission. That is the
+#     structural answer to "tenants cannot manage cluster-scoped resources":
+#     it is not a rule anyone has to remember to write.

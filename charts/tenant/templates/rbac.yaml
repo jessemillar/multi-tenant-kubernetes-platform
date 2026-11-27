@@ -1,0 +1,34 @@
+{{- /*
+One RoleBinding per access tier.
+
+This is where a tenant's people are connected to their namespace. The
+ClusterRole referenced here is only a definition of permissions and grants
+nothing on its own. Binding it with a RoleBinding, rather than a
+ClusterRoleBinding, is what confines those permissions to this one namespace.
+
+The subject is a Group, not a User. Nobody is named in cluster state, so
+adding or removing a person is a Keycloak group membership change and never a
+cluster change. That is what makes access management scale, and it means the
+audit trail for "who could reach this namespace" lives in the identity
+provider where PCI DSS expects it.
+*/ -}}
+{{- range $tier := .Values.accessTiers }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  # Kubernetes object names must be DNS-compatible, and ClusterRole names
+  # conventionally contain a colon (platform:tenant), which is not legal here.
+  name: {{ $tier.clusterRole | replace ":" "-" }}
+  namespace: {{ include "tenant.namespace" $ }}
+  labels:
+    {{- include "tenant.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $tier.clusterRole }}
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ include "tenant.group" (list $tier $) }}
+{{- end }}

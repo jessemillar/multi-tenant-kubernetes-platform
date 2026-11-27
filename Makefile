@@ -11,7 +11,7 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster cilium keycloak kubeconfig status watch
+.PHONY: help up down certs cluster cilium keycloak kubeconfig status verify watch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -67,6 +67,11 @@ kubeconfig: ## Write a tenant kubeconfig, e.g. make kubeconfig USER_NAME=mike
 # isolation is actually enforced rather than that the platform is running.
 status: ## Check that the platform is healthy
 	@./scripts/health-check.sh
+
+# `status` answers "is the platform running". This answers "is tenant
+# isolation actually enforced", which is the question that matters.
+verify: ## Prove tenant isolation holds, e.g. make verify TENANT=compycore
+	@./scripts/verify.sh $(or $(TENANT),compycore)
 
 # Run in a second pane during `make up`. Nodes stay NotReady until Cilium is
 # running, because Kubernetes will not call a node ready while nothing can

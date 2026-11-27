@@ -148,16 +148,44 @@ demonstrating anything architectural. This is listed in the compliance gaps.
 
 ### Session lifetimes
 
-Access tokens live 15 minutes and sessions idle out after 15 minutes, matching
-PCI DSS requirement 8.2.8. This also bounds the revocation problem described
-below.
+PCI DSS 8.2.8 requires re-authentication after 15 minutes of idle, so sessions
+idle out at 15 minutes. Tokens live 5 minutes and are refreshed silently in
+the background, so an engineer logs in once and keeps working for up to the
+8 hour session maximum. It is idleness that forces a new login, not elapsed
+time.
 
-**Known limitation: revocation is weak.** The API server verifies tokens
-offline and never calls back to Keycloak during a request. Disabling a user in
-Keycloak prevents new tokens but does not invalidate one already issued. The
-mitigations are short lifetimes and, for anything urgent, removing the RBAC
-binding, since authorization is evaluated on every request even though
-authentication is not.
+The token lifetime has to sit comfortably inside the idle timeout. Setting
+both to 15 minutes, which was the first attempt, leaves no refresh window: the
+token expires at the same instant the session is considered idle, so the
+silent refresh fails exactly when it is needed and the user is thrown into a
+browser login. Short token, longer session.
+
+Applying a 15 minute idle timeout to every tenant is stricter than the
+standard requires, since tenants not handling cardholder data are out of PCI
+scope entirely. Differentiating would mean a separate Keycloak client per
+scope, which is the same work as supporting multiple authenticators, and is
+recorded as a gap rather than pretended away.
+
+### Revocation
+
+The API server verifies tokens offline and never calls back to Keycloak during
+a request, so an issued token cannot be cancelled. What that costs depends on
+what is being revoked:
+
+| Action | Takes effect | Why |
+| --- | --- | --- |
+| Delete the RoleBinding | Immediately | Authorization is evaluated on every single request |
+| Remove from the Keycloak group | Within 5 minutes | The group is baked into the token until it expires |
+| Disable the user in Keycloak | Within 5 minutes | Existing token stays valid, refresh is refused |
+
+The worst case is therefore the token lifetime, five minutes, not the eight
+hour session maximum. That maximum governs how long someone can keep
+refreshing before being forced through a browser login again. It is not how
+long a token stays valid.
+
+The instant kill switch is removing the RBAC binding, because authentication
+being cached does not mean authorization is. Every request is authorized
+afresh.
 
 ## Bootstrap tier versus GitOps tier
 
