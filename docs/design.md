@@ -166,6 +166,31 @@ issuer. `AuthenticationConfiguration` accepts multiple JWT authenticators,
 which is what would allow a realm per tenant, or a tenant federating their own
 corporate identity provider. That becomes relevant well before 5,000 tenants.
 
+### The identity provider runs inside the cluster it secures
+
+This is a circular dependency, and it is visible every time the platform
+starts. The API server is configured with an issuer URL and tries to fetch
+Keycloak's signing keys immediately. Keycloak is a pod, so it needs a CNI,
+which needs a cluster, which needs the API server. For the first few minutes
+the issuer does not exist and every retry logs a failure.
+
+It is not fatal because the authenticator initializes asynchronously and
+retries indefinitely. That is deliberate upstream behaviour: an unreachable
+identity provider taking down the control plane would turn a brief IdP outage
+into a total outage.
+
+The consequence matters more than the log noise. **While Keycloak is down, no
+tenant can authenticate, but certificate holders still can.** That is the
+reason the cluster admin certificate is a break-glass credential kept in a
+safe rather than something to eliminate: it is the only way into a cluster
+whose identity provider is the broken component.
+
+Running the identity provider outside the cluster removes the circularity
+entirely, and is what a production deployment should do. Keycloak is
+self-hosted here so the platform reproduces on any laptop with no external
+accounts, which the brief asks for explicitly. The trade-off is named rather
+than hidden.
+
 ### Keycloak in development mode
 
 Keycloak runs with `start-dev` against in-memory H2. The realm is re-imported

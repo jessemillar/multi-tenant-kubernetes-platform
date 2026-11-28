@@ -96,14 +96,34 @@ check_issuer() {
 }
 
 check_oidc_errors() {
-	local count
-	count=$(kubectl -n kube-system logs "kube-apiserver-$CONTROL_PLANE" --since=5m 2>/dev/null \
-		| grep -ci 'oidc authenticator')
+	# The API server starts before Keycloak exists and retries the key fetch
+	# in the background, logging a failure each time. Those errors are
+	# expected and stop on their own, so counting them over a fixed window
+	# failed on every freshly built cluster, which is exactly when someone
+	# runs this.
+	#
+	# Measuring from the moment Keycloak reported Ready removes the startup
+	# noise without inventing a tolerance. Observed on every build so far:
+	# the final failure precedes Ready, because the readiness probe and the
+	# OIDC endpoint are the same server, so by the time it reports ready it
+	# is already answering. Any error after that point is a real one.
+	local ready_at count
+	ready_at=$(kubectl -n keycloak get pod -l app=keycloak \
+		--field-selector=status.phase=Running \
+		-o jsonpath='{.items[0].status.conditions[?(@.type=="Ready")].lastTransitionTime}' 2>/dev/null)
+
+	if [ -z "$ready_at" ]; then
+		fail "cannot determine when Keycloak became ready"
+		return
+	fi
+
+	count=$(kubectl -n kube-system logs "kube-apiserver-$CONTROL_PLANE" \
+		--since-time="$ready_at" 2>/dev/null | grep -ci 'oidc authenticator')
 
 	if [ "${count:-0}" -eq 0 ]; then
-		pass "no API server OIDC errors in the last 5m"
+		pass "no API server OIDC errors since Keycloak became ready"
 	else
-		fail "$count API server OIDC errors in the last 5m"
+		fail "$count API server OIDC errors since Keycloak became ready at $ready_at"
 	fi
 }
 
