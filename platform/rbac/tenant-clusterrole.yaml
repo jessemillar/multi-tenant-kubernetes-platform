@@ -86,8 +86,8 @@ rules:
 #     a human. Readable so tenants can see their own permissions.
 #
 #   serviceaccounts, write
-#     Same reasoning. Reintroducing this needs a Kyverno policy constraining
-#     what the account may be used for.
+#     Same reasoning. Granting this safely would mean constraining what the
+#     account may be bound to at admission time, which nothing here does.
 #
 #   pods/exec
 #     A shell in a running pod bypasses every admission policy applied at

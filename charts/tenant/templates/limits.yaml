@@ -25,9 +25,6 @@ spec:
     # cluster and bypassing ingress entirely, which is one of the clearest
     # ways a tenant could break isolation. A LoadBalancer asks the cloud
     # provider for a public address and a bill.
-    #
-    # Both are also covered by Kyverno policies, deliberately. Two independent
-    # mechanisms, so a gap in one does not open the door.
     services.nodeports: "0"
     services.loadbalancers: "0"
 ---
