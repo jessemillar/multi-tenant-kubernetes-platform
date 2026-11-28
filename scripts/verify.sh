@@ -144,6 +144,27 @@ cleanup_workloads() {
 	kubectl -n "$NAMESPACE" delete pod "$CLIENT_POD" --ignore-not-found --wait=false >/dev/null 2>&1
 }
 
+# Block until a pod is actually gone, with a bounded timeout and a real error.
+#
+# cleanup_workloads deletes with --wait=false so the EXIT trap returns
+# promptly. The same pod names are then recreated, and creating a pod whose
+# predecessor is still terminating fails with "object is being deleted". This
+# was a fixed sleep, which held on a fast laptop and would race on a slower
+# one.
+#
+# `kubectl wait --for=delete` is the wrong tool here: it errors when the object
+# is already absent, which is the normal case on a first run, so the `|| true`
+# needed to tolerate that would swallow a genuine timeout too. The sleep below
+# is a poll interval inside a bounded loop, not a guess at how long the delete
+# takes.
+await_gone() {
+	local ns="$1" pod="$2" deadline=$((SECONDS + 60))
+	while kubectl -n "$ns" get pod "$pod" >/dev/null 2>&1; do
+		((SECONDS < deadline)) || die "pod/$pod in $ns still terminating after 60s"
+		sleep 1
+	done
+}
+
 # A pod that satisfies the restricted standard. busybox httpd serves /tmp on
 # an unprivileged port, which is enough to answer a request.
 test_pod() {
@@ -183,7 +204,9 @@ else
 	echo "Network isolation (sending real packets, not asking the API server)"
 	trap cleanup_workloads EXIT
 	cleanup_workloads
-	sleep 2
+	await_gone "$PEER_NAMESPACE" "$SERVER_POD"
+	await_gone "$NAMESPACE"      "$SERVER_POD"
+	await_gone "$NAMESPACE"      "$CLIENT_POD"
 
 	SERVE="echo ok > /tmp/index.html && httpd -f -p $HTTP_PORT -h /tmp"
 	test_pod "$SERVER_POD" "$PEER_NAMESPACE" "$SERVE"

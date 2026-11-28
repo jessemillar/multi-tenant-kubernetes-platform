@@ -47,9 +47,19 @@ manifest, say so in a comment at both ends.
 
 ## Pin everything
 
-Every chart and image version is pinned. Pinning a Helm chart version
-transitively pins its images, because charts carry digest-pinned references.
-A reviewer running this next month must get byte-identical containers.
+Every chart and image carries an explicit version, and `platform/config.env`
+holds the ones more than one file has to agree on.
+
+The kind node image is pinned by digest rather than tag. It is the one version
+most able to change behaviour underneath everything else, and left unset kind
+boots whatever node image its own binary happens to ship, so the Kubernetes
+version would track the reader's toolchain instead of this repo. The digest is
+the OCI image index, not a per-architecture manifest: pinning the amd64
+manifest would resolve here and fail on an arm64 machine.
+
+A tag is enough elsewhere. Hand-maintaining digests across every image is
+upkeep for its own sake, and the control that actually scales is tag
+immutability enforced at the registry.
 
 ## Prove it, do not assert it
 
@@ -95,7 +105,9 @@ when it is not met.
 
 ## Shell script conventions
 
-- `set -euo pipefail`
+- `set -euo pipefail`, except `health-check.sh` and `verify.sh`, which use
+  `set -uo pipefail`. Both are check harnesses where a non-zero exit is an
+  expected result, so `-e` would abort on the first intentional denial
 - Source `scripts/common.sh` for `REPO_ROOT`, `CERT_DIR`, `CLUSTER`, `ISSUER`,
   and everything in `config.env`
 - Errors and usage go to stderr, `die` for anything fatal
@@ -116,13 +128,3 @@ decision without its discarded alternatives is not reviewable.
 
 TLS keys, kubeconfigs, and scratch output go in `.local/`, which is
 gitignored. The repository contains inputs, never generated secrets.
-
-## Two tiers, deliberately
-
-Cilium, Keycloak, and Argo CD are installed imperatively by the Makefile.
-Everything above them is managed declaratively by Argo CD.
-
-This is not an inconsistency. Argo CD is pods, and pods need a CNI before they
-can get an IP, so Argo CD cannot install the CNI and cannot install itself.
-GitOps has to start somewhere. The boundary is explicit and documented rather
-than pretended away.

@@ -56,6 +56,35 @@ if [ "$REPORTED" != "$ISSUER" ]; then
 fi
 
 echo "    issuer: $REPORTED"
+
+echo "==> Waiting for the API server to reach the issuer"
+# The check above proves the *host* can reach Keycloak, through kind's port
+# mapping to 127.0.0.1. The API server cannot use that path. It goes to the
+# pinned ClusterIP instead, which only works once the Service endpoint is
+# programmed into the datapath, and that lags the pod reporting Ready. Until
+# then the API server logs an OIDC error on every retry.
+#
+# So a passing discovery check does not mean logins work yet. Waiting here is
+# deliberate: bring-up is already slow and is allowed to block, whereas
+# `make status` should report state rather than wait for it to settle.
+#
+# The window has to be wider than the retry interval or a quiet sample could
+# just be the gap between two attempts. Forty seconds clears the slowest
+# observed, a hung request bounded by its own 30s client timeout.
+deadline=$((SECONDS + 180))
+while :; do
+	# Split from the count on purpose. This script runs under `set -e`, and
+	# `grep -c` exits non-zero when it matches nothing, which is the success
+	# case here. Counting inside the same assignment would abort the script
+	# the moment the platform became healthy.
+	logs=$(kubectl -n kube-system logs "kube-apiserver-$CONTROL_PLANE" \
+		--since=40s 2>/dev/null) || die "cannot read API server logs"
+	errors=$(printf '%s' "$logs" | grep -ci 'oidc authenticator' || true)
+	[ "$errors" -eq 0 ] && break
+	((SECONDS < deadline)) || die "API server still cannot reach $ISSUER after 180s"
+	sleep 5
+done
+
 echo
 echo "==> Keycloak is up"
 echo "    Admin console: https://$KEYCLOAK_HOSTNAME:$KEYCLOAK_PORT/admin  (admin / admin)"

@@ -102,28 +102,35 @@ check_oidc_errors() {
 	# failed on every freshly built cluster, which is exactly when someone
 	# runs this.
 	#
-	# Measuring from the moment Keycloak reported Ready removes the startup
-	# noise without inventing a tolerance. Observed on every build so far:
-	# the final failure precedes Ready, because the readiness probe and the
-	# OIDC endpoint are the same server, so by the time it reports ready it
-	# is already answering. Any error after that point is a real one.
-	local ready_at count
-	ready_at=$(kubectl -n keycloak get pod -l app=keycloak \
-		--field-selector=status.phase=Running \
-		-o jsonpath='{.items[0].status.conditions[?(@.type=="Ready")].lastTransitionTime}' 2>/dev/null)
+	# A second version measured from the moment Keycloak reported Ready, and
+	# failed a perfectly healthy cluster. It assumed the last failure must
+	# precede Ready, on the grounds that the readiness probe and the OIDC
+	# endpoint are the same
+	# server. They are not the same *path*. The API server reaches Keycloak
+	# through a ClusterIP Service, and the endpoint is not programmed into
+	# the datapath at the instant the pod flips to Ready. A retry landing in
+	# that gap logs "connection refused" a second after Ready and means
+	# nothing. Observed on a clean build: Ready at 23:05:58, final error at
+	# 23:05:59.
+	#
+	# So the question is not whether errors ever appeared, it is whether they
+	# are still appearing. That is answered by a window, not by a start
+	# point, and the window has to be wider than the slowest retry interval:
+	# refused connections fail fast and retry every 10s, but a request that
+	# hangs is bounded by its own 30s client timeout.
+	#
+	# No waiting happens here. install-keycloak.sh does not return until the
+	# API server has stopped logging these, so by the time anyone runs this
+	# check the window is already quiet on a healthy platform. A health check
+	# should report state, not wait for it to settle.
+	local recent
+	recent=$(kubectl -n kube-system logs "kube-apiserver-$CONTROL_PLANE" \
+		--since=40s 2>/dev/null | grep -ci 'oidc authenticator')
 
-	if [ -z "$ready_at" ]; then
-		fail "cannot determine when Keycloak became ready"
-		return
-	fi
-
-	count=$(kubectl -n kube-system logs "kube-apiserver-$CONTROL_PLANE" \
-		--since-time="$ready_at" 2>/dev/null | grep -ci 'oidc authenticator')
-
-	if [ "${count:-0}" -eq 0 ]; then
-		pass "no API server OIDC errors since Keycloak became ready"
+	if [ "${recent:-0}" -eq 0 ]; then
+		pass "no recent API server OIDC errors"
 	else
-		fail "$count API server OIDC errors since Keycloak became ready at $ready_at"
+		fail "API server cannot reach the issuer ($recent errors in the last 40s)"
 	fi
 }
 

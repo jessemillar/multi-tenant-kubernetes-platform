@@ -11,7 +11,7 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster cilium keycloak kubeconfig onboard offboard status verify watch
+.PHONY: help up down certs cluster rbac cilium keycloak kubeconfig onboard offboard status verify watch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -19,8 +19,12 @@ help: ## Show this help
 
 # Order matters and is not incidental. Certificates must exist before the
 # cluster, because the API server mounts the CA at creation time. Cilium must
-# precede Keycloak, because without a CNI no pod can get an IP.
-up: certs cluster cilium keycloak ## Bring the whole platform up from scratch
+# precede Keycloak, because without a CNI no pod can get an IP. The shared
+# ClusterRoles are only API objects, so they need the API server and nothing
+# else, but they must exist before any tenant is onboarded: the tenant chart
+# renders RoleBindings that reference them, and a RoleBinding pointing at a
+# missing ClusterRole is accepted without error and grants nothing.
+up: certs cluster rbac cilium keycloak ## Bring the whole platform up from scratch
 	@echo
 	@echo "Platform is up. Generate a tenant kubeconfig with:"
 	@echo "    make kubeconfig USER_NAME=mike"
@@ -42,6 +46,9 @@ cluster: ## Create the kind cluster (requires certs)
 		exit 1; \
 	}
 	kind create cluster --config $(KIND_CONFIG) --image $(KIND_NODE_IMAGE)
+
+rbac: ## Apply the shared platform ClusterRoles
+	kubectl apply -f platform/rbac/
 
 cilium: ## Install the CNI that actually enforces NetworkPolicy
 	helm repo add cilium https://helm.cilium.io/ >/dev/null

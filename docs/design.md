@@ -246,6 +246,9 @@ afresh.
 
 ## Bootstrap tier versus GitOps tier
 
+> Partly built. Cilium and Keycloak are installed by the Makefile as
+> described. Argo CD, and the GitOps tier above it, are not yet in the repo.
+
 Cilium, Keycloak, and Argo CD are installed imperatively by the Makefile.
 Everything above them is managed declaratively by Argo CD.
 
@@ -255,9 +258,11 @@ exists, so Argo CD cannot install the CNI, and it cannot install itself.
 GitOps has to start somewhere. The useful question is not whether everything is
 in Git but whether the boundary is explicit.
 
-In production that bootstrap tier is the cluster provisioner's responsibility,
-handled by OpenTofu and cluster addons at creation time. The Makefile stands in
-for it locally.
+In production that bootstrap tier belongs to the cluster provisioner. The
+OpenTofu module here stops at infrastructure: a Helm provider would have to
+authenticate against a cluster that does not exist at plan time, and the brief
+requires a clean plan. Addons would be a second apply. The Makefile stands in
+for both locally.
 
 ## Infrastructure as code
 
