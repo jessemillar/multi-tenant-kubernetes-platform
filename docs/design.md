@@ -263,12 +263,11 @@ for it locally.
 
 **Decision: OpenTofu rather than Terraform.**
 
-The code is identical HCL and the same community modules apply. OpenTofu was
-chosen for client-side state encryption, which is a first-class feature there.
-Terraform state routinely contains secrets in plaintext, and an unencrypted
-state file holding infrastructure credentials is a finding in a PCI assessment.
-The licensing difference, MPL 2.0 against the Business Source License, is
-secondary.
+The brief accepts either and the HCL is identical. OpenTofu encrypts state
+client-side, where Terraform leaves that to the backend and S3 with SSE-KMS
+still shows plaintext to anyone holding bucket read. Not exercised here: this
+plans and never applies, so no state is written. Licensing is the other half
+of the reason.
 
 ## Reproducibility
 
