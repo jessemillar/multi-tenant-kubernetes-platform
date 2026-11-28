@@ -19,18 +19,22 @@ else is a CLI tool.
 | [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) | Local Kubernetes cluster | 0.33.0 |
 | [Helm](https://helm.sh/docs/intro/install/) | Installs platform components and the tenant chart | 4.3.0 |
 | [Cilium CLI](https://docs.cilium.io/en/stable/gettingstarted/k8s-install-default/) | Installs and verifies the CNI | 0.19.6 |
-| [Argo CD CLI](https://argo-cd.readthedocs.io/en/stable/cli_installation/) | GitOps CLI used during onboarding | 3.6.2 |
 | [OpenTofu](https://opentofu.org/docs/intro/install/) | Production infrastructure as code | 1.13.9 |
-| [Kustomize](https://kubectl.docs.kubernetes.io/installation/kustomize/) | Manifest overlays | 5.8.3 |
-| [yq](https://github.com/mikefarah/yq#install) | Reads tenant definitions in scripts | 4.54.1 |
+| [jq](https://jqlang.github.io/jq/download/) | Reads the Keycloak realm, which is the source of truth for users and groups | 1.8.2 |
+| [OpenSSL](https://openssl-library.org/source/) | Generates the local CA and the Keycloak server certificate. Usually already installed | 4.1.0 |
 | [krew](https://krew.sigs.k8s.io/docs/user-guide/setup/install/) | Installs the `oidc-login` kubectl plugin | 0.5.0 |
+
+The Kubernetes version does not depend on your `kind` version. The node image
+is pinned by digest in `platform/config.env` and passed to
+`kind create cluster --image`, so every reviewer gets the same cluster the
+platform was built and tested against.
 
 ### Arch Linux
 
 Every tool is in the official repositories:
 
 ```bash
-sudo pacman -S --needed kubectl helm kind opentofu kustomize go-yq argocd cilium-cli krew
+sudo pacman -S --needed kubectl helm kind opentofu jq cilium-cli krew
 ```
 
 Note that Arch names the Cilium binary `cilium-cli`, while upstream

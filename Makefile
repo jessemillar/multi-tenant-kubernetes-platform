@@ -41,7 +41,7 @@ cluster: ## Create the kind cluster (requires certs)
 		echo "The API server mounts it at creation time, so it has to exist up front."; \
 		exit 1; \
 	}
-	kind create cluster --config $(KIND_CONFIG)
+	kind create cluster --config $(KIND_CONFIG) --image $(KIND_NODE_IMAGE)
 
 cilium: ## Install the CNI that actually enforces NetworkPolicy
 	helm repo add cilium https://helm.cilium.io/ >/dev/null
