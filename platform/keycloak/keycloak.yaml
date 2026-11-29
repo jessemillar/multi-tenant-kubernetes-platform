@@ -15,10 +15,13 @@ metadata:
   namespace: keycloak
 spec:
   type: NodePort
-  # Pinned, not allocated. The API server resolves
-  # keycloak.platform.local to this address via an /etc/hosts entry written
-  # onto the node immediately after cluster creation, which is possible only
-  # because the address is known ahead of time. See README.md.
+  # Pinned, not allocated. The API server resolves keycloak.platform.local to
+  # this address through a hostAliases entry on its own static pod, applied by
+  # kubeadm from platform/kind/patches/ at cluster creation.
+  #
+  # Pinning is what makes that possible: the alias is written before this
+  # Service exists, so the address cannot be one Kubernetes allocates later.
+  # See README.md.
   clusterIP: 10.96.100.100
   selector:
     app: keycloak

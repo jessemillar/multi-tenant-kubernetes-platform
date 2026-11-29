@@ -87,16 +87,15 @@ kubeconfig: ## Write a tenant kubeconfig, e.g. make kubeconfig USER_NAME=mike
 	@test -n "$(USER_NAME)" || { echo "Usage: make kubeconfig USER_NAME=mike"; exit 1; }
 	./scripts/gen-kubeconfig.sh $(USER_NAME)
 
-# Onboarding and offboarding act on the cluster. They deliberately do not
-# write or delete tenants/<name>.yaml: that file is the tenant, authored by a
-# human and reviewed in a pull request, which is where the change-control
-# record for granting someone access has to live.
+# Onboarding and offboarding own tenants/<name>.yaml and nothing else.
+# Neither touches the cluster. Argo CD watches that directory and reconciles
+# whatever is committed there, so the commit is what onboards or offboards a
+# tenant, and these targets only write or delete the file it acts on.
 #
-# Once the ApplicationSet exists these become redundant: onboarding will be a
-# merged pull request adding tenants/<name>.yaml, and offboarding will be
-# deleting it, with Argo CD pruning whatever the file produced. They stay as
-# the direct path for local work and because the demo should not depend on a
-# git round trip.
+# That split is the point rather than a limitation. The record of who granted
+# someone access, and when, lives in a reviewed pull request, which is the
+# change-control evidence PCI DSS 6.5.1 expects, rather than in a kubectl
+# session nobody captured.
 onboard: ## Onboard a tenant, e.g. make onboard TENANT=globex
 	@test -n "$(TENANT)" || { echo "Usage: make onboard TENANT=<name>"; exit 1; }
 	@test ! -f tenants/$(TENANT).yaml \

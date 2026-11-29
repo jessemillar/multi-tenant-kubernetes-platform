@@ -112,5 +112,9 @@ echo
 PASSWORD=$(jq -r --arg u "$USER_NAME" \
 	'.users[] | select(.username == $u) | .credentials[0].value' "$REALM_FILE")
 echo "A browser opens. Log in as $USER_NAME, password '$PASSWORD'."
-echo "Expect authentication to succeed and authorization to fail: there is no"
-echo "RBAC yet, so the error should name the user and their groups."
+echo
+echo "That command runs in the default namespace, where no tenant is bound, so"
+echo "expect Forbidden rather than Unauthorized. The difference is the whole"
+echo "point: the token was verified and the identity extracted, then RBAC"
+echo "refused, which is why the error names the user and their groups."
+echo "Add -n tenant-<name> to reach the namespace they do have."

@@ -210,23 +210,28 @@ to layer 7 policy.
 **A tenant is a file: `tenants/<name>.yaml`.** It expands into a namespace,
 quota, LimitRange, RBAC bindings, default-deny policies, and Pod Security
 Admission labels at `restricted`. A tenant accepting every default is one
-line. Onboarding is `make onboard`; offboarding is `make offboard` and
-deleting the file.
+line.
 
-**Intended: an Argo CD ApplicationSet with a git generator over `tenants/`,**
-making onboarding a merged pull request and offboarding a deleted file. That
-matters beyond tidiness. The git history becomes the change-control record
+**An Argo CD ApplicationSet with a git generator over `tenants/`** turns each
+file into an Application, so the commit is what onboards a tenant and
+deleting the file is what offboards it. `make onboard` and `make offboard`
+write and delete the file and deliberately touch nothing in the cluster.
+
+That matters beyond tidiness. The git history is the change-control record
 PCI DSS 6.5.1 expects, naming who requested a tenant, who approved it, and
-when, rather than a ticket describing a manual `kubectl` session. It also
-brings drift correction, which is a real control for a platform whose central
-claim is that tenants cannot dismantle their own isolation.
+when, rather than a ticket describing a manual `kubectl` session. One shared
+AppProject bounds every tenant Application to `tenant-*` namespaces and to
+this repository, so a mistake in the chart cannot become a cluster-wide one.
 
-Today the apply step is manual, unaudited, and needs cluster credentials.
-That is the honest status.
+The honest limit: `make onboard` refuses a tenant whose Keycloak group has no
+members, and Argo CD does not. Committing a tenant file directly bypasses
+that check, which is exactly what the GitOps flow encourages, and produces a
+healthy namespace nobody can log into. The check belongs where the merge
+happens rather than in a Makefile target the flow no longer uses.
 
-**Bootstrap versus GitOps.** Cilium, Keycloak, and the shared ClusterRoles
-are installed imperatively by the Makefile; everything above them is intended
-to be reconciled. This is not an inconsistency. Argo CD is pods, and pods
+**Bootstrap versus GitOps.** Cilium, Keycloak, the shared ClusterRoles, and
+Argo CD itself are installed imperatively by the Makefile; everything above
+them is reconciled. This is not an inconsistency. Argo CD is pods, and pods
 need a CNI before they can get an IP, so it can install neither the CNI nor
 itself. GitOps has to start somewhere, and the useful question is whether the
 boundary is explicit. In production that tier belongs to the cluster
@@ -295,7 +300,7 @@ Implemented at the platform layer:
 | Container hardening | 2.2 | Pod Security Admission `restricted` |
 | Secrets encrypted at rest | 3.5.1 | KMS envelope encryption (production) |
 | Audit logging, 12 month retention | 10.2, 10.5.1 | EKS control plane logs (production) |
-| Change control through reviewed history | 6.5.1 | Tenant files (partial, see onboarding) |
+| Change control through reviewed history | 6.5.1 | Tenant files reconciled from git by Argo CD |
 
 **Gaps, in the order I would close them.**
 
