@@ -52,8 +52,14 @@ require_host_entry() {
 	# the IPv6 one first, so taking the first address would fail a working
 	# setup. A check that rejects a correct configuration is worse than no
 	# check at all.
+	#
+	# `|| true` is load-bearing. getent exits non-zero when the name does not
+	# resolve, which is the case this function exists to report, and callers
+	# run under `set -e`. Without it the script dies on this line and the
+	# message below never prints, leaving the bare "Error 2" that prompted
+	# writing this check in the first place.
 	local resolved
-	resolved=$(getent hosts "$KEYCLOAK_HOSTNAME" 2>/dev/null | awk '{print $1}')
+	resolved=$(getent hosts "$KEYCLOAK_HOSTNAME" 2>/dev/null | awk '{print $1}') || true
 
 	[ -n "$resolved" ] || die "$KEYCLOAK_HOSTNAME does not resolve.
 
