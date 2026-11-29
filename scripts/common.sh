@@ -44,38 +44,53 @@ require_certs() {
 # issuer mismatch reporting an empty value. That reads like a bug in the
 # platform rather than a missing line in /etc/hosts.
 #
-# getent, not dig or host. The entry lives in /etc/hosts and those two query
-# DNS only, so both would report failure on a correctly configured machine.
+# Reads /etc/hosts rather than resolving the name, which is a deliberate
+# reversal of the obvious approach. `getent hosts` is the semantically
+# correct call and is wrong here twice over.
+#
+# It is slow. The hostname ends in .local, which RFC 6762 reserves for mDNS,
+# and a typical nsswitch line puts `resolve` ahead of `files`:
+#
+#     hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns
+#
+# so systemd-resolved issues a multicast query and waits for it to time out
+# before /etc/hosts is consulted at all. Measured on a correctly configured
+# machine: 15.4 seconds for a lookup that succeeds. Called twice per
+# `make up`, that is half a minute of bring-up spent on nothing. A short
+# `timeout` does not rescue it either, because the successful case is the
+# slow one.
+#
+# And it does not exist on macOS, where getent is not shipped at all. The
+# command would simply be missing and the check would report a correctly
+# configured Mac as broken.
+#
+# /etc/hosts has the same format on both systems and awk is POSIX. The
+# narrowing is acceptable: a DNS-based arrangement would resolve fine and
+# fail this check, but the README prescribes /etc/hosts and that is the only
+# supported setup.
 require_host_entry() {
-	# Every address, not just the first. A host with both a 127.0.0.1 and a
-	# ::1 entry for this name is correctly configured, and getent may return
-	# the IPv6 one first, so taking the first address would fail a working
-	# setup. A check that rejects a correct configuration is worse than no
-	# check at all.
-	#
-	# `|| true` is load-bearing. getent exits non-zero when the name does not
-	# resolve, which is the case this function exists to report, and callers
-	# run under `set -e`. Without it the script dies on this line and the
-	# message below never prints, leaving the bare "Error 2" that prompted
-	# writing this check in the first place.
-	local resolved
-	resolved=$(getent hosts "$KEYCLOAK_HOSTNAME" 2>/dev/null | awk '{print $1}') || true
+	# Matches any line mapping 127.0.0.1 to this name, skipping comments,
+	# and scans every hostname on the line rather than only the first, since
+	# aliases are legal and common.
+	local found
+	found=$(awk -v host="$KEYCLOAK_HOSTNAME" '
+		/^[[:space:]]*#/ { next }
+		$1 == "127.0.0.1" {
+			for (i = 2; i <= NF; i++) if ($i == host) { print "yes"; exit }
+		}
+	' /etc/hosts 2>/dev/null) || true
 
-	[ -n "$resolved" ] || die "$KEYCLOAK_HOSTNAME does not resolve.
+	[ "$found" = "yes" ] || die "$KEYCLOAK_HOSTNAME is not mapped to 127.0.0.1 in /etc/hosts.
 
 Add it to /etc/hosts. This is the only step in setup that needs root:
 
     echo \"127.0.0.1 $KEYCLOAK_HOSTNAME\" | sudo tee -a /etc/hosts
 
-README.md explains why one hostname has to resolve two different ways."
+README.md explains why one hostname has to resolve two different ways.
 
-	# A wrong entry fails just as completely as a missing one, and is harder
-	# to spot because the name does resolve.
-	printf '%s\n' "$resolved" | grep -qx '127.0.0.1' ||
-		die "$KEYCLOAK_HOSTNAME resolves to $(printf '%s' "$resolved" | tr '\n' ' '), with no 127.0.0.1.
-
-kind forwards host port $KEYCLOAK_PORT to the node, so the browser side of
-the login has to come back to loopback. Fix the entry in /etc/hosts."
+A line pointing it somewhere other than 127.0.0.1 fails the same way as no
+line at all: kind forwards host port $KEYCLOAK_PORT to the node, so the
+browser side of the login has to come back to loopback."
 }
 
 # Observations shared between the install scripts and health-check.sh.
