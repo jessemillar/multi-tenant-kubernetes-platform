@@ -1,3 +1,16 @@
 # Generated local state: TLS material, kubeconfigs, scratch output.
 # Nothing in here is reproducible input, and some of it is secret.
 .local/
+
+# OpenTofu's provider cache: ~800MB of downloaded binary that `tofu init`
+# re-fetches. Note that .terraform.lock.hcl beside it is deliberately NOT
+# ignored. That file pins the provider version and its hashes, so committing
+# it is what makes a reviewer's plan match this one.
+tofu/.terraform/
+
+# State, and any plan saved with -out. This module is only ever planned, so
+# neither should exist, but a state file records every resource attribute in
+# plaintext and that is not something to rely on remembering.
+*.tfstate
+*.tfstate.*
+*.tfplan
