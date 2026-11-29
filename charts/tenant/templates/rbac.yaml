@@ -11,8 +11,21 @@ adding or removing a person is a Keycloak group membership change and never a
 cluster change. That is what makes access management scale, and it means the
 audit trail for "who could reach this namespace" lives in the identity
 provider where PCI DSS expects it.
+
+The roleRef below is the one place in this chart where a tenant file could
+grant itself something, because it names a ClusterRole and nothing about a
+RoleBinding stops that ClusterRole being cluster-admin. RBAC's own escalation
+prevention does not help: whoever applies the chart holds more rights than
+the binding grants, so the API server permits it.
+
+Hence the allowlist check. It is the chart's boundary, not the reviewer's
+attention, that decides which ClusterRoles a tenant file may reference.
 */ -}}
+{{- $allowed := splitList " " (include "tenant.allowedClusterRoles" $) -}}
 {{- range $tier := .Values.accessTiers }}
+{{- if not (has $tier.clusterRole $allowed) }}
+{{- fail (printf "tenant %q requests ClusterRole %q, which is not permitted. Allowed: %s. The list is in charts/tenant/templates/_helpers.tpl and is deliberately not a value." $.Values.name $tier.clusterRole (join ", " $allowed)) }}
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

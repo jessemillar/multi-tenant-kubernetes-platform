@@ -83,6 +83,24 @@ onboard: ## Onboard a tenant, e.g. make onboard TENANT=globex
 	@test -n "$(TENANT)" || { echo "Usage: make onboard TENANT=<name>"; exit 1; }
 	@test -f tenants/$(TENANT).yaml \
 		|| { echo "No tenants/$(TENANT).yaml. A tenant is that file."; exit 1; }
+# The link between a tenant file and the realm is a naming convention that
+# nothing enforces. Onboard a tenant whose group has no members and every
+# resource is created correctly, the RoleBinding is valid, and not one person
+# can reach the namespace. No error is raised anywhere, which makes it the
+# worst kind of failure: it looks like success.
+#
+# Checking for a member rather than for the group, because an empty group
+# fails in exactly the same way and looks just as healthy.
+#
+# Only covers the default group name. A tier that sets `group:` explicitly is
+# not checked, which is the known limit of a cheap check.
+	@jq -e --arg g "/tenant-$(TENANT)" \
+		'[.users[]? | select(.groups[]? == $$g)] | length > 0' \
+		platform/keycloak/realm-platform.json >/dev/null \
+		|| { echo "No user belongs to realm group 'tenant-$(TENANT)'."; \
+		     echo "Onboarding would succeed and nobody could use the namespace."; \
+		     echo "Add the group and a member to platform/keycloak/realm-platform.json."; \
+		     exit 1; }
 	helm upgrade --install $(TENANT) charts/tenant -f tenants/$(TENANT).yaml
 
 offboard: ## Remove a tenant's resources, e.g. make offboard TENANT=globex
