@@ -15,6 +15,11 @@ set -euo pipefail
 # shellcheck source=common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
+# Checked here as well as in gen-certs.sh, because `make keycloak` is run on
+# its own often enough that it should not depend on an earlier target having
+# validated the environment.
+require_host_entry
+
 MANIFEST="$REPO_ROOT/platform/keycloak/keycloak.yaml"
 REALM="$REALM_FILE"
 

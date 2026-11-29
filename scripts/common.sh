@@ -37,6 +37,41 @@ require_certs() {
 	[ -f "$CERT_DIR/ca.crt" ] || die "Missing $CERT_DIR/ca.crt. Run 'make certs' first."
 }
 
+# The single manual step in setup, and therefore the one most likely to be
+# skipped. Checked rather than assumed because of how badly it fails
+# otherwise: install-keycloak.sh fetches the discovery document from the
+# host, the name does not resolve, curl returns nothing, and the error is an
+# issuer mismatch reporting an empty value. That reads like a bug in the
+# platform rather than a missing line in /etc/hosts.
+#
+# getent, not dig or host. The entry lives in /etc/hosts and those two query
+# DNS only, so both would report failure on a correctly configured machine.
+require_host_entry() {
+	# Every address, not just the first. A host with both a 127.0.0.1 and a
+	# ::1 entry for this name is correctly configured, and getent may return
+	# the IPv6 one first, so taking the first address would fail a working
+	# setup. A check that rejects a correct configuration is worse than no
+	# check at all.
+	local resolved
+	resolved=$(getent hosts "$KEYCLOAK_HOSTNAME" 2>/dev/null | awk '{print $1}')
+
+	[ -n "$resolved" ] || die "$KEYCLOAK_HOSTNAME does not resolve.
+
+Add it to /etc/hosts. This is the only step in setup that needs root:
+
+    echo \"127.0.0.1 $KEYCLOAK_HOSTNAME\" | sudo tee -a /etc/hosts
+
+README.md explains why one hostname has to resolve two different ways."
+
+	# A wrong entry fails just as completely as a missing one, and is harder
+	# to spot because the name does resolve.
+	printf '%s\n' "$resolved" | grep -qx '127.0.0.1' ||
+		die "$KEYCLOAK_HOSTNAME resolves to $(printf '%s' "$resolved" | tr '\n' ' '), with no 127.0.0.1.
+
+kind forwards host port $KEYCLOAK_PORT to the node, so the browser side of
+the login has to come back to loopback. Fix the entry in /etc/hosts."
+}
+
 # Observations shared between the install scripts and health-check.sh.
 #
 # The two use them differently on purpose: an install script polls until a

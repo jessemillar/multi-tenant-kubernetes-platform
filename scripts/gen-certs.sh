@@ -2,10 +2,16 @@
 #
 # Generates the TLS material Keycloak serves and the API server trusts.
 #
-# Both the browser and the API server reach Keycloak at https://localhost:8443,
-# so the certificate only ever needs to be valid for localhost. The API server
-# runs as a static pod on the node's host network, which is why localhost means
-# the same place in both contexts.
+# The certificate covers $KEYCLOAK_HOSTNAME, localhost, and 127.0.0.1,
+# because the browser and the API server reach Keycloak by different routes
+# and both have to trust what they are served.
+#
+# An earlier version used localhost alone, on the reasoning that the API
+# server is a static pod on the node's host network and so localhost means
+# the same place in both contexts. It does not: NodePorts are unreachable
+# over 127.0.0.1 from the node itself, hardening added for CVE-2020-8558.
+# The node reaches Keycloak through the Service's pinned ClusterIP instead,
+# under the same hostname, which is why that name is in the SANs.
 #
 # Everything lands in .local/, which is gitignored. These are generated
 # development secrets and must never be committed.
@@ -17,6 +23,11 @@ set -euo pipefail
 
 # shellcheck source=common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+# First thing `make up` runs, so this is where a missing /etc/hosts entry
+# gets caught. Failing here costs seconds; without it the same mistake
+# surfaces minutes later as an issuer mismatch with an empty value.
+require_host_entry
 
 FORCE=false
 if [ "${1:-}" = "--force" ]; then
