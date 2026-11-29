@@ -184,4 +184,4 @@ verify: ## Prove tenant isolation holds, e.g. make verify TENANT=compycore
 # give its pods an IP. Connection errors in the first minute are expected:
 # kind is still building the nodes and there is no API server to ask yet.
 watch: ## Follow the cluster coming up, in a second pane
-	@watch -n1 'kubectl get nodes; echo; kubectl get pods -A'
+	@watch -n1 ./scripts/watch.sh
