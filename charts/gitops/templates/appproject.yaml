@@ -1,0 +1,66 @@
+{{- if not .Values.repoURL }}
+{{- fail "repoURL is required. scripts/install-argocd.sh passes it from TENANT_REPO_URL in platform/config.env." }}
+{{- end }}
+{{- if not .Values.revision }}
+{{- fail "revision is required. scripts/install-argocd.sh passes it from TENANT_REPO_REVISION in platform/config.env." }}
+{{- end }}
+{{- /*
+One AppProject shared by every tenant Application, rather than one per
+tenant.
+
+An AppProject is what bounds an Argo CD Application: which repositories it
+may deploy from, which namespaces it may deploy into, and which resource
+kinds it may create. Without one, an Application can deploy anything
+anywhere, so a mistake in the tenant chart becomes a cluster-wide mistake.
+
+Rejected: an AppProject per tenant, rendered by charts/tenant.
+
+That was the original plan and it is wrong twice over. An AppProject lives in
+the argocd namespace, so a tenant chart creating one is a tenant chart that
+writes into Argo CD's own namespace, and a tenant file could then widen its
+own project to permit anything. That is the same escalation the ClusterRole
+allowlist in charts/tenant/templates/rbac.yaml exists to prevent, reappearing
+one layer up. It is also circular: an Application names its project, so the
+project has to exist before the Application that would have created it.
+
+A shared project cannot express "tenant A's Application may only touch
+tenant-A", only "a tenant Application may only touch tenant-*". That is a
+real difference and it is the right trade here: the thing worth preventing is
+a tenant Application reaching kube-system or creating a ClusterRoleBinding,
+and this prevents both. Per-tenant projects need a separate controller-owned
+layer that generates them, which is more machinery than this earns.
+*/ -}}
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenants
+  namespace: argocd
+spec:
+  description: Tenant workloads generated from {{ .Values.tenantPath }}/
+
+  # Only this repository. A tenant file cannot point an Application at
+  # somebody else's chart.
+  sourceRepos:
+    - {{ .Values.repoURL | quote }}
+
+  # In-cluster only, and only into tenant namespaces. The wildcard is the
+  # boundary: an Application that tries to deploy into kube-system, argocd,
+  # or keycloak is refused by Argo CD before anything reaches the API server.
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: {{ .Values.namespacePrefix }}*
+
+  # Namespaces are the one cluster-scoped kind a tenant Application legitimately
+  # creates, because charts/tenant creates its own. Everything else
+  # cluster-scoped is denied, which is the Argo CD-level restatement of the
+  # RBAC model: tenants do not manage cluster-scoped resources.
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+
+  # Anything namespaced, since the destination restriction above already
+  # confines it to the tenant's own namespace, and the tenant ClusterRole
+  # governs what the humans may then do there.
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

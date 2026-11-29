@@ -11,7 +11,7 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster rbac cilium keycloak kubeconfig onboard offboard status verify watch
+.PHONY: help up down certs cluster rbac cilium keycloak argocd kubeconfig onboard offboard status verify watch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -24,7 +24,7 @@ help: ## Show this help
 # else, but they must exist before any tenant is onboarded: the tenant chart
 # renders RoleBindings that reference them, and a RoleBinding pointing at a
 # missing ClusterRole is accepted without error and grants nothing.
-up: certs cluster rbac cilium keycloak ## Bring the whole platform up from scratch
+up: certs cluster rbac cilium keycloak argocd ## Bring the whole platform up from scratch
 	@echo
 	@echo "Platform is up. Generate a tenant kubeconfig with:"
 	@echo "    make kubeconfig USER_NAME=mike"
@@ -59,6 +59,9 @@ cilium: ## Install the CNI that actually enforces NetworkPolicy
 		-f platform/cilium/values.yaml \
 		--wait --timeout 5m
 
+argocd: ## Install Argo CD and the tenant ApplicationSet
+	./scripts/install-argocd.sh
+
 keycloak: ## Deploy the identity provider
 	./scripts/install-keycloak.sh
 
@@ -81,8 +84,8 @@ kubeconfig: ## Write a tenant kubeconfig, e.g. make kubeconfig USER_NAME=mike
 # git round trip.
 onboard: ## Onboard a tenant, e.g. make onboard TENANT=globex
 	@test -n "$(TENANT)" || { echo "Usage: make onboard TENANT=<name>"; exit 1; }
-	@test -f tenants/$(TENANT).yaml \
-		|| { echo "No tenants/$(TENANT).yaml. A tenant is that file."; exit 1; }
+	@test ! -f tenants/$(TENANT).yaml \
+		|| { echo "tenants/$(TENANT).yaml already exists."; exit 1; }
 # The link between a tenant file and the realm is a naming convention that
 # nothing enforces. Onboard a tenant whose group has no members and every
 # resource is created correctly, the RoleBinding is valid, and not one person
@@ -101,19 +104,54 @@ onboard: ## Onboard a tenant, e.g. make onboard TENANT=globex
 		     echo "Onboarding would succeed and nobody could use the namespace."; \
 		     echo "Add the group and a member to platform/keycloak/realm-platform.json."; \
 		     exit 1; }
-	helm upgrade --install $(TENANT) charts/tenant -f tenants/$(TENANT).yaml
+# Writes the file and stops, mirroring offboard. Argo CD owns the cluster;
+# these targets own the file, and the commit is what actually onboards.
+#
+# Running `helm install` here instead would put the same resources under two
+# owners. Argo CD would report the tenant OutOfSync forever, or quietly
+# revert whatever Helm set, depending on which got there last.
+#
+# One line is a complete tenant: everything else takes the defaults in
+# charts/tenant/values.yaml. Edit the file before committing to set `cde:
+# true`, a larger quota, or cross-tenant network access.
+	@printf '# Tenant: %s\n#\n# Onboarding is this file existing. Offboarding is deleting it.\n\nname: %s\n' \
+		"$(TENANT)" "$(TENANT)" > tenants/$(TENANT).yaml
+	@echo "Wrote tenants/$(TENANT).yaml, taking every default."
+	@echo "Edit it first for cardholder data (cde: true), a different quota,"
+	@echo "or cross-tenant network access. See charts/tenant/values.yaml."
+	@echo
+	@git status --short tenants/ || true
+	@echo
+	@echo "Nothing has changed in the cluster yet. Commit and push to onboard:"
+	@echo "    git add tenants/$(TENANT).yaml && git commit -m 'Onboard $(TENANT)' && git push"
 
-offboard: ## Remove a tenant's resources, e.g. make offboard TENANT=globex
+offboard: ## Offboard a tenant by deleting its file, e.g. make offboard TENANT=globex
 	@test -n "$(TENANT)" || { echo "Usage: make offboard TENANT=<name>"; exit 1; }
-	helm uninstall $(TENANT)
+	@test -f tenants/$(TENANT).yaml \
+		|| { echo "No tenants/$(TENANT).yaml. Nothing to offboard."; exit 1; }
+# Deletes the file and stops, deliberately touching nothing in the cluster.
+#
+# `helm uninstall` is the obvious thing and is actively wrong once Argo CD is
+# syncing: the resources would go, Argo CD would recreate them on the next
+# pass, and the command would have reported success. Appearing to work is
+# worse than doing nothing.
+#
+# The commit is what offboards the tenant, which is also what makes it
+# reviewable and leaves a record of who removed it.
+#
+# The Keycloak group is not removed, and that is not an omission. Access ends
+# the moment Argo CD prunes the RoleBinding, because authorization is
+# evaluated on every request; the group is left inert. Removing it belongs to
+# whoever runs the identity provider, who needs no cluster access, and
+# keeping that split is the point of the model. See docs/design.md.
+	rm tenants/$(TENANT).yaml
 	@echo
-	@echo "Cluster resources removed. tenants/$(TENANT).yaml still exists, and"
-	@echo "deleting it is the real offboarding: under Argo CD that deletion is"
-	@echo "what triggers the prune, and it leaves a reviewable record of who"
-	@echo "removed the tenant and when."
+	@git status --short tenants/ || true
 	@echo
-	@echo "The shared platform:tenant ClusterRole is untouched. It belongs to"
-	@echo "the platform, not to any one tenant."
+	@echo "Nothing has changed in the cluster yet. Commit and push to offboard:"
+	@echo "    git commit -am 'Offboard $(TENANT)' && git push"
+	@echo
+	@echo "Then remove the tenant-$(TENANT) group in Keycloak."
 
 # Asserts rather than reports: exits non-zero if anything is wrong, so it is
 # usable as a gate. Distinct from `verify`, which tests whether tenant

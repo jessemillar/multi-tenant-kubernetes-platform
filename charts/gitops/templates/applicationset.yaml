@@ -1,0 +1,80 @@
+{{- /*
+One Argo CD Application per file in tenants/.
+
+This is what makes "a tenant is a file" true rather than a slogan. The git
+generator lists files matching the glob, parses each one, and exposes its
+contents as template parameters, so `name: acme` in the file becomes
+{{`{{ .name }}`}} here. Adding a file creates an Application; deleting one
+removes it, and prune deletes everything it created.
+*/ -}}
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: tenants
+  namespace: argocd
+spec:
+  # Go templating rather than the older fasttemplate syntax. It is the
+  # supported option, and it is the one that fails loudly on a missing key
+  # instead of substituting an empty string.
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+
+  generators:
+    - git:
+        repoURL: {{ .Values.repoURL | quote }}
+        revision: {{ .Values.revision | quote }}
+        files:
+          - path: "{{ .Values.tenantPath }}/*.yaml"
+
+  template:
+    metadata:
+      name: "{{`{{ .name }}`}}"
+      labels:
+        # scripts/health-check.sh counts these and compares against the
+        # number of files in tenants/. A mismatch is how an unreachable
+        # repository gets noticed, rather than appearing as an empty but
+        # healthy cluster.
+        platform.local/managed-by: platform
+    spec:
+      project: tenants
+
+      # Two sources. The chart is one, and the tenant's values file is the
+      # other, pulled in by the $values reference below.
+      #
+      # The obvious single-source version, pointing at charts/tenant and
+      # giving valueFiles a ../../ path up to tenants/, asks Argo CD to read
+      # outside the Application's own directory. Multi-source with a ref is
+      # the supported way to compose a chart with values held elsewhere in
+      # the same repository.
+      sources:
+        - repoURL: {{ .Values.repoURL | quote }}
+          targetRevision: {{ .Values.revision | quote }}
+          path: {{ .Values.chartPath | quote }}
+          helm:
+            valueFiles:
+              - "$values/{{ .Values.tenantPath }}/{{`{{ .name }}`}}.yaml"
+        - repoURL: {{ .Values.repoURL | quote }}
+          targetRevision: {{ .Values.revision | quote }}
+          ref: values
+
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{ .Values.namespacePrefix }}{{`{{ .name }}`}}"
+
+      syncPolicy:
+        automated:
+          # Deleting a tenant file has to actually delete the tenant, or
+          # offboarding is a lie. This is the setting that makes it true.
+          prune: true
+
+          # Reverts anything changed outside git. This is a control, not a
+          # convenience: the platform's claim is that tenants cannot
+          # dismantle their own isolation, and without self-healing a
+          # manually deleted NetworkPolicy stays deleted.
+          selfHeal: true
+        syncOptions:
+          # charts/tenant creates the namespace itself, with the Pod Security
+          # Admission labels on it. Letting Argo CD create it first would
+          # produce an unlabelled namespace, and PSA does not apply
+          # retroactively to a namespace that was already there.
+          - CreateNamespace=false

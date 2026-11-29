@@ -1,0 +1,18 @@
+# Both values are passed with --set by scripts/install-argocd.sh, read from
+# platform/config.env. They are empty here on purpose: a default repository
+# URL would be a wrong answer that installs silently rather than an obvious
+# one that fails.
+repoURL: ""
+revision: ""
+
+# Where tenant definitions live, relative to the repository root. Matches the
+# directory the Makefile's onboard and offboard targets act on.
+tenantPath: tenants
+
+# The chart Argo CD renders for each tenant.
+chartPath: charts/tenant
+
+# Namespace prefix. Must match `tenant.namespace` in charts/tenant/templates/
+# _helpers.tpl, which derives tenant-<name>. Stated at both ends because
+# neither file can read the other.
+namespacePrefix: tenant-

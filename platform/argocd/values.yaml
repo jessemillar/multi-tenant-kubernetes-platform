@@ -1,0 +1,45 @@
+# Argo CD, trimmed to what this platform uses.
+#
+# A plain values file passed with `helm -f`. Nothing in here is substituted,
+# so there is no template step and no placeholder to go stale.
+
+server:
+  replicas: 1
+
+  # Nothing here is reachable from outside the cluster. Access is a
+  # port-forward from the operator's own machine. An Argo CD UI on a NodePort
+  # would be a second way into every tenant namespace, which is a larger hole
+  # than anything the tenant RBAC model closes.
+  service:
+    type: ClusterIP
+
+  # Serve plain HTTP. No ingress or load balancer terminates TLS in front of
+  # it, and the only client is a local port-forward. Needs the matching
+  # configs.params entry below, or the server and the service disagree about
+  # which protocol is in use.
+  extraArgs:
+    - --insecure
+
+# One replica of everything. This is a laptop. High availability here would
+# demonstrate nothing the production module does not already state.
+controller:
+  replicas: 1
+repoServer:
+  replicas: 1
+applicationSet:
+  replicas: 1
+
+dex:
+  # Argo CD's own SSO, deliberately off. Argo CD is a platform-team tool
+  # here, not tenant-facing: tenants reach their namespaces with kubectl and
+  # never see this. A second OIDC integration would add surface without
+  # changing what the platform demonstrates.
+  enabled: false
+
+notifications:
+  # Nothing to notify.
+  enabled: false
+
+configs:
+  params:
+    server.insecure: true

@@ -114,23 +114,73 @@ check_oidc_errors() {
 	# 23:05:59.
 	#
 	# So the question is not whether errors ever appeared, it is whether they
-	# are still appearing. That is answered by a window, not by a start
-	# point, and the window has to be wider than the slowest retry interval:
-	# refused connections fail fast and retry every 10s, but a request that
-	# hangs is bounded by its own 30s client timeout.
+	# are still appearing. That is a window rather than a start point, and
+	# the window is defined alongside oidc_error_count in common.sh so that
+	# install-keycloak.sh, which waits on the same condition, cannot end up
+	# asking a subtly different question.
 	#
 	# No waiting happens here. install-keycloak.sh does not return until the
 	# API server has stopped logging these, so by the time anyone runs this
 	# check the window is already quiet on a healthy platform. A health check
 	# should report state, not wait for it to settle.
 	local recent
-	recent=$(kubectl -n kube-system logs "kube-apiserver-$CONTROL_PLANE" \
-		--since=40s 2>/dev/null | grep -ci 'oidc authenticator')
+	recent=$(oidc_error_count)
 
 	if [ "${recent:-0}" -eq 0 ]; then
 		pass "no recent API server OIDC errors"
 	else
 		fail "API server cannot reach the issuer ($recent errors in the last 40s)"
+	fi
+}
+
+check_argocd() {
+	local ready
+	ready=$(kubectl -n argocd get deployment argocd-applicationset-controller \
+		-o jsonpath='{.status.readyReplicas}' 2>/dev/null)
+
+	if [ "${ready:-0}" -ge 1 ]; then
+		pass "Argo CD ApplicationSet controller running"
+	else
+		fail "Argo CD ApplicationSet controller not ready. No tenant is reconciled without it."
+	fi
+}
+
+check_tenant_repo() {
+	# The failure this check exists for: TENANT_REPO_URL points somewhere
+	# Argo CD cannot reach. Nothing else notices. The cluster is healthy,
+	# Argo CD is running, there are simply no tenants, and no error appears
+	# anywhere. A reviewer would get an empty platform that looks fine.
+	#
+	# Testing the URL from here would prove the wrong thing. This script runs
+	# on the host, which resolves names and reaches networks the cluster does
+	# not, so a clone succeeding here says nothing about whether Argo CD's
+	# repo-server can do the same. Assert against what Argo CD actually
+	# produced instead.
+	#
+	# One Application per file in tenants/ is the observable consequence of
+	# a working clone. Zero means the generator produced nothing, which is
+	# an unreachable repo, a wrong revision, or a glob matching no files.
+	local expected actual errored message
+	expected=$(tenant_file_count)
+
+	errored=$(kubectl -n argocd get applicationset tenants \
+		-o jsonpath='{.status.conditions[?(@.type=="ErrorOccurred")].status}' 2>/dev/null)
+	message=$(kubectl -n argocd get applicationset tenants \
+		-o jsonpath='{.status.conditions[?(@.type=="ErrorOccurred")].message}' 2>/dev/null)
+
+	if [ "$errored" = "True" ]; then
+		fail "ApplicationSet error: ${message:-unknown}"
+		return
+	fi
+
+	actual=$(tenant_app_count)
+
+	if [ "$expected" -gt 0 ] && [ "$expected" -eq "$actual" ]; then
+		pass "Argo CD generated $actual tenant Applications from the configured repo"
+	else
+		fail "Argo CD generated $actual Applications, expected $expected from tenants/.
+        Is TENANT_REPO_URL reachable from inside the cluster, and pushed?
+        $TENANT_REPO_URL @ $TENANT_REPO_REVISION"
 	fi
 }
 
@@ -143,6 +193,8 @@ check_keycloak
 check_host_alias
 check_issuer
 check_oidc_errors
+check_argocd
+check_tenant_repo
 echo
 
 if [ "$FAILED" -ne 0 ]; then

@@ -1,0 +1,18 @@
+apiVersion: v2
+name: gitops
+description: >-
+  The Argo CD objects that turn tenants/ into running tenants: one AppProject
+  bounding what tenant Applications may do, and one ApplicationSet generating
+  an Application per tenant file.
+type: application
+version: 0.1.0
+
+# A chart rather than a plain manifest because two values, the repository URL
+# and the revision, have to come from platform/config.env. Helm is already a
+# dependency and `--set` is its answer to exactly this. The alternative in
+# this repo is the sed-a-placeholder pattern in scripts/install-keycloak.sh,
+# which works and is a shim.
+#
+# Installed imperatively by the Makefile, not reconciled by Argo CD. Argo CD
+# managing the ApplicationSet that creates Argo CD's own Applications is a
+# loop worth avoiding at bootstrap.
