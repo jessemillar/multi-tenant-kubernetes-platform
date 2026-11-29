@@ -115,6 +115,14 @@ can_i no "grant themselves more via RBAC"   create rolebindings    -n "$NAMESPAC
 # denial check that passes for the wrong reason is worse than no check.
 can_i no "exec into a running pod"   create pods --subresource=exec   -n "$NAMESPACE"
 can_i no "attach to a running pod"   create pods --subresource=attach -n "$NAMESPACE"
+
+# Denied for the same reason as exec. Of the three this is the one that
+# looks harmless, which is why it gets its own check: exec and attach are
+# obviously a shell and nobody grants them by accident, while port-forward
+# reads like a debugging convenience and gets waved through. It is not one.
+# Forwarding a database port to a laptop reaches exactly the data a shell
+# would, from a machine outside the cardholder data environment.
+can_i no "port-forward to a pod"     create pods --subresource=portforward -n "$NAMESPACE"
 echo
 
 # ---------------------------------------------------------------------------

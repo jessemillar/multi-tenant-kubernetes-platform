@@ -20,7 +20,6 @@ rules:
     resources:
       - pods
       - pods/log
-      - pods/portforward
       - services
       - endpoints
       - configmaps
@@ -89,11 +88,23 @@ rules:
 #     Same reasoning. Granting this safely would mean constraining what the
 #     account may be bound to at admission time, which nothing here does.
 #
-#   pods/exec
+#   pods/exec, pods/attach, pods/portforward
 #     A shell in a running pod bypasses every admission policy applied at
-#     create time, and in a PCI cardholder data environment it is direct
-#     access to live data. Deliberately omitted. A real platform would grant
-#     it through a separate, audited break-glass role.
+#     create time, and in a cardholder data environment it is direct access
+#     to live data.
+#
+#     portforward was granted at first, on the grounds that it is only
+#     debugging. It is not: forwarding a database port to a laptop reaches
+#     exactly the data a shell would, from a machine outside the CDE and
+#     subject to none of its controls. The argument that denied exec denies
+#     this too, and keeping both would have been an inconsistency a reviewer
+#     could fairly pull on.
+#
+#     The cost is real. Port-forwarding is how engineers debug, and removing
+#     it without a replacement pushes people toward worse habits. The
+#     replacement is a separate break-glass role, time-bound and audited,
+#     granted on request. That is a workflow rather than a manifest, so it
+#     is named in the compliance gaps rather than built here.
 #
 #   namespaces, nodes, persistentvolumes, customresourcedefinitions,
 #   clusterroles, clusterrolebindings, validatingwebhookconfigurations
