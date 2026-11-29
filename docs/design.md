@@ -90,8 +90,24 @@ offline and never calls back during a request:
 | Remove from the Keycloak group | Within 5 minutes | The group is baked into the token |
 | Disable the user | Within 5 minutes | Existing token valid, refresh refused |
 
-The instant kill switch is removing the RBAC binding. Authentication being
-cached does not mean authorization is.
+Authentication being cached does not mean authorization is, so removing the
+RBAC binding looks like the instant kill switch. **Enabling Argo CD self-heal
+took that away.** A NetworkPolicy deleted by hand was restored in five
+seconds, and a RoleBinding would be too: git says the tenant exists, so Argo
+CD puts it back.
+
+That is worth stating plainly because it is a control traded for a control.
+Self-heal is what stops a tenant dismantling their own isolation, and the
+price is that it also reverts an operator doing it deliberately. The
+break-glass path is therefore one of: suspend that Application's sync policy
+and then delete the binding, delete the Application so Argo CD stops managing
+it, or revoke at the identity layer, which Argo CD does not manage and so
+cannot undo. The last is cleanest and takes effect within the five minute
+token lifetime.
+
+Ordinary offboarding is unaffected: delete the tenant file and Argo CD prunes
+everything, in about two minutes, or seconds with `make sync`. A webhook
+removes that delay in production.
 
 **Rejected: Dex with a GitHub connector.** Lighter and idiomatic, but every
 reviewer would need to register their own OAuth application before logging

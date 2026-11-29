@@ -11,7 +11,7 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster rbac cilium keycloak argocd kubeconfig onboard offboard status verify watch
+.PHONY: help up down certs cluster rbac cilium keycloak argocd sync kubeconfig onboard offboard status verify watch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -61,6 +61,21 @@ cilium: ## Install the CNI that actually enforces NetworkPolicy
 
 argocd: ## Install Argo CD and the tenant ApplicationSet
 	./scripts/install-argocd.sh
+
+sync: ## Make Argo CD re-read the tenant repo now instead of on its next poll
+# The git generator polls, so an onboard or offboard takes a couple of minutes
+# to appear. Measured on this cluster: 132 seconds unprompted, under 5 with
+# this annotation.
+#
+# Only useful because nothing can call into a laptop. In production a webhook
+# from the git provider does this on every push and the delay disappears, so
+# this target stands in for infrastructure rather than solving a real problem.
+#
+# Not a break-glass tool, despite looking like one. It makes the cluster match
+# git sooner. It cannot help when you need the cluster to stop matching git,
+# which is what an emergency usually is. See docs/design.md.
+	kubectl -n argocd annotate applicationset tenants \
+		argocd.argoproj.io/application-set-refresh=true --overwrite
 
 keycloak: ## Deploy the identity provider
 	./scripts/install-keycloak.sh
