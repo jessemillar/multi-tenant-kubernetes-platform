@@ -249,6 +249,20 @@ the segmentation argument structural rather than a matter of taints.
 
 ## Compliance
 
+A platform cannot implement PCI DSS alone, and claiming otherwise is the
+fastest way to lose an assessor's confidence. Every requirement lands in one
+of three places: **inherited** from the cloud provider and evidenced by their
+Attestation of Compliance, **provided** by the platform and inherited in turn
+by every tenant, or **owned by the tenant**, because it concerns what their
+application does with a card number.
+
+Three of the twelve requirements are therefore structurally not ours.
+Requirement 9, physical access, is inherited. Requirement 12 is
+organizational policy. Most of 3 and 4 depend on what an application stores
+and transmits. What follows is the middle bucket only.
+[`pci-reference.md`](pci-reference.md) maps the full standard and cites its
+source.
+
 Implemented at the platform layer:
 
 | Control | Requirement | Where |
@@ -256,9 +270,12 @@ Implemented at the platform layer:
 | No shared or static credentials, unique per-user identity | 8.2.1 | OIDC login; kubeconfig holds no secret |
 | 15 minute idle re-authentication | 8.2.8 | Keycloak session settings |
 | Access by role, administered in the IdP | 7.2.1 | Group-bound RBAC |
+| Password strength, 12 characters, mixed | 8.3.6 | Realm `passwordPolicy` |
+| Lockout after 10 attempts, 30 minutes | 8.3.4 | Realm brute force protection |
 | Default-deny network segmentation | 1.2.1, 1.3 | Cilium NetworkPolicy, tested |
 | No unrestricted egress from the CDE | 1.3.2 | `allowInternetEgress: false` |
-| CDE scope reduction | Scope definition | Reserved, tainted node pool |
+| Segmentation testing after every change | 11.4.5 | `make verify` sends real packets, every run |
+| CDE scope reduction | Scope definition | Reserved node pool; tainted in production, labelled only locally |
 | Container hardening | 2.2 | Pod Security Admission `restricted` |
 | Secrets encrypted at rest | 3.5.1 | KMS envelope encryption (production) |
 | Audit logging, 12 month retention | 10.2, 10.5.1 | EKS control plane logs (production) |
@@ -278,9 +295,41 @@ and an audit log nobody reads meets the letter of the requirement only.
 detection* (11.5.1). Trivy in CI and Falco in-cluster are the conventional
 answers, omitted as a scope decision rather than an oversight.
 
+*Ingress hostnames are not restricted.* Tenants can create Ingress objects,
+and nothing stops one claiming a hostname belonging to another. No ingress
+controller is installed, so the exposure is latent rather than live, but the
+permission is granted and this is the one place the isolation story has a
+hole. The answer is an ingress controller that restricts hostnames per
+namespace, or Gateway API, where a `Gateway` is owned by the platform and
+tenants attach routes to it under rules the platform sets. Capping NodePort
+and LoadBalancer at zero closes the other routes out of a namespace; this one
+is still open.
+
 *No break-glass role.* Denying exec, attach and port-forward removes the
 normal debugging path. The replacement is a time-bound, approved, audited
 role, which is a request workflow rather than a manifest.
+
+*The Keycloak admin account is `admin/admin`* (2.2.2, vendor defaults). A
+deliberate local-demo choice rather than an oversight: it is not a tenant
+credential, is not used by kubectl, and the console is reachable only from
+the host. It would be a finding in any real environment.
+
+*ServiceAccount tokens are automounted.* Every tenant pod receives an API
+token it does not need. The exposure is small, since the `default`
+ServiceAccount has no RoleBinding and the token therefore reaches little
+beyond API discovery, but it is unnecessary standing credential in a pod.
+
+Setting it on the namespace's `default` ServiceAccount is awkward rather than
+hard: Kubernetes creates that object itself, so a chart declaring it collides
+with a resource it does not own. Setting it where it belongs, on the pod
+spec, is not the platform's to write.
+
+Which makes this the same gap as CDE node pinning, not a separate one. Both
+need the platform to modify a tenant's pod at admission time, and both are
+open for the same reason: no mutating admission controller is installed,
+because every *validating* policy one would have carried is already enforced
+by quota, RBAC and the LimitRange. The first genuine requirement for mutation
+is what would justify adding one, and these two are it.
 
 *CDE node pinning is not enforced locally.* The taint exists in the OpenTofu
 module; kind only applies the label. Closing it needs admission-time mutation
