@@ -48,17 +48,13 @@ require_certs() {
 # reversal of the obvious approach. `getent hosts` is the semantically
 # correct call and is wrong here twice over.
 #
-# It is slow. The hostname ends in .local, which RFC 6762 reserves for mDNS,
-# and a typical nsswitch line puts `resolve` ahead of `files`:
-#
-#     hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns
-#
-# so systemd-resolved issues a multicast query and waits for it to time out
-# before /etc/hosts is consulted at all. Measured on a correctly configured
-# machine: 15.4 seconds for a lookup that succeeds. Called twice per
-# `make up`, that is half a minute of bring-up spent on nothing. A short
-# `timeout` does not rescue it either, because the successful case is the
-# slow one.
+# It is slow in exactly the case this function exists for. The hostname ends
+# in .local, which RFC 6762 reserves for mDNS, so when /etc/hosts has no
+# entry systemd-resolved issues a multicast query and waits for it to time
+# out. Measured: 15.4 seconds to report a missing entry, against 0.004
+# seconds when the entry is present and resolved answers from the file. A
+# check whose entire purpose is to fail fast should not take fifteen seconds
+# to say the thing that reading one file says instantly.
 #
 # And it does not exist on macOS, where getent is not shipped at all. The
 # command would simply be missing and the check would report a correctly
