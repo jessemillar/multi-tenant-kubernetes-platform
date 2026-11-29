@@ -31,10 +31,6 @@
     {
       "name": "tenant-globex",
       "path": "/tenant-globex"
-    },
-    {
-      "name": "tenant-akuity",
-      "path": "/tenant-akuity"
     }
   ],
   "clients": [
@@ -144,24 +140,6 @@
       ],
       "groups": [
         "/platform-admins"
-      ]
-    },
-    {
-      "username": "joe",
-      "email": "joe@akuity.example",
-      "firstName": "Joe",
-      "lastName": "Jones",
-      "enabled": true,
-      "emailVerified": true,
-      "credentials": [
-        {
-          "type": "password",
-          "value": "Tenant-Demo-2026",
-          "temporary": false
-        }
-      ],
-      "groups": [
-        "/tenant-akuity"
       ]
     }
   ]
