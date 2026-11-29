@@ -108,20 +108,174 @@ should be doing silently.
 
 ## Setup
 
-Not yet written.
+Install the tools above, then add the host entry. This is required and
+`make up` fails partway through without it:
+
+```bash
+echo "127.0.0.1 keycloak.platform.local" | sudo tee -a /etc/hosts
+```
+
+See [Host entry](#host-entry) for why a single hostname has to resolve two
+different ways, and why the alternatives do not work. It is the only step in
+the whole setup that needs root.
+
+Then:
+
+```bash
+make up
+```
+
+About five minutes. In order, it generates a local CA and Keycloak server
+certificate, creates the kind cluster, applies the shared ClusterRoles,
+installs Cilium, deploys Keycloak, and installs Argo CD with the tenant
+ApplicationSet. The order is not incidental and `make help` lists every
+target if you want to run them individually.
+
+To watch it happen, in a second pane:
+
+```bash
+make watch
+```
+
+Then confirm it came up correctly:
+
+```bash
+make status      # 9 assertions about the platform itself
+make verify      # 20 assertions that tenant isolation actually holds
+```
+
+Both exit non-zero on failure, so they work as gates and not just as
+something to read. `make verify` sends real packets between two tenants
+rather than asking the API server what it would allow, because a
+NetworkPolicy applied to a CNI that ignores NetworkPolicy looks identical to
+one being enforced.
+
+### Logging in as a tenant
+
+```bash
+make kubeconfig USER_NAME=mike
+KUBECONFIG=.local/kubeconfig-mike kubectl get pods
+```
+
+A browser opens. The realm ships three users, all with the password
+`Tenant-Demo-2026`:
+
+| User | Group | Can reach |
+| --- | --- | --- |
+| `mike` | `tenant-compycore` | `tenant-compycore` only |
+| `bob` | `tenant-globex` | `tenant-globex` only |
+| `pat` | `platform-admins` | nothing by default; the group exists to be bound |
+
+The kubeconfig contains no credential. It holds the cluster address, two CA
+certificates, and an instruction to log in interactively, so it is safe to
+email or commit.
 
 ## Teardown
 
-Not yet written.
+```bash
+make down
+```
+
+Deletes the cluster and everything in it. The `/etc/hosts` line is left
+behind deliberately, since editing it on your behalf is not something a
+teardown should do quietly. Remove it by hand when you are finished:
+
+```bash
+sudo sed -i '/keycloak.platform.local/d' /etc/hosts
+```
+
+Generated material lives in `.local/` and is gitignored. Delete it to start
+completely fresh; `make up` regenerates it.
 
 ## Onboarding a tenant
 
-Not yet written.
+A tenant is a file in `tenants/`. Argo CD watches that directory and builds
+whatever it finds there, so **the commit is what onboards the tenant**, not
+any command run against the cluster.
+
+**1. Give them an identity.** Add a group and at least one member to
+`platform/keycloak/realm-platform.json`, then re-import:
+
+```bash
+make keycloak
+```
+
+This step exists because people are not tenants. A tenant is a namespace; a
+person is a group membership. Skipping it produces a perfectly healthy
+namespace that nobody can log into, which is why `make onboard` refuses when
+the group has no members.
+
+**2. Create the tenant file.**
+
+```bash
+make onboard TENANT=acme
+```
+
+That writes `tenants/acme.yaml` taking every default. Edit it before
+committing if the tenant handles cardholder data (`cde: true`), needs a
+different quota, or needs to reach another tenant. `charts/tenant/values.yaml`
+documents every field.
+
+**3. Commit and push.**
+
+```bash
+git add tenants/acme.yaml && git commit -m "Onboard acme" && git push
+```
+
+Argo CD polls, so this takes a couple of minutes. To skip the wait:
+
+```bash
+make sync
+```
+
+**4. Confirm.**
+
+```bash
+make status
+make verify TENANT=acme
+```
+
+That creates the namespace, a ResourceQuota, a LimitRange, a RoleBinding
+tying the Keycloak group to the tenant role, default-deny NetworkPolicies,
+and Pod Security Admission labels at `restricted`.
+
+> **Running this from a clone you cannot push to?** Argo CD reads the
+> repository named by `TENANT_REPO_URL` in `platform/config.env`, so
+> onboarding your own tenant means pointing it somewhere you control. Fork
+> the repository, change that one value, and run `make up`. The two shipped
+> tenants work without any of that.
 
 ## Offboarding a tenant
 
-Not yet written.
+```bash
+make offboard TENANT=acme
+git commit -am "Offboard acme" && git push
+make sync
+```
+
+`make offboard` deletes the file and nothing else. Argo CD prunes the
+namespace and everything in it when the deletion is pushed, so the commit is
+both the action and the record of who removed the tenant and when.
+
+Running `helm uninstall` instead would appear to work and then silently
+revert, because Argo CD would recreate what it had been told to maintain.
+
+Two things it deliberately leaves alone:
+
+- **The Keycloak group.** Access ends the moment the RoleBinding is pruned,
+  since authorization is evaluated on every request, so the group is left
+  inert rather than dangerous. Removing it belongs to whoever runs the
+  identity provider, who needs no cluster access at all.
+- **The shared `platform:tenant` ClusterRole**, which belongs to the platform
+  rather than to any one tenant.
 
 ## Design
 
-Not yet written.
+- [`docs/design.md`](docs/design.md) covers the decisions, the alternatives
+  rejected, how the design changes between 3 and 5,000 tenants, and the
+  compliance gaps.
+- [`tofu/README.md`](tofu/README.md) covers the production cluster, resource
+  by resource, and what it deliberately leaves out.
+- [`docs/pci-reference.md`](docs/pci-reference.md) maps PCI DSS against this
+  platform and says which requirements are not a platform's to answer.
+- [`docs/demo.md`](docs/demo.md) is a walkthrough of the whole thing.
