@@ -2,327 +2,318 @@
 
 Decisions, the alternatives rejected, and where this design stops holding.
 
-> Status: in progress. Authorization, network isolation, onboarding, the scale
-> analysis, and the compliance gap write-up are still being written.
+Implementation detail lives beside the code it describes. `tofu/README.md`
+covers the production cluster resource by resource. The sharper local details
+are commented where they bite: `platform/kind/cluster.yaml` for the issuer,
+`platform/cilium/values.yaml` for the CNI.
 
 ## Scope
 
-A multi-tenant Kubernetes platform hosting independent application teams, some
-of which handle cardholder data, so the platform must support PCI DSS
-compliance at the platform layer. It runs locally on kind. OpenTofu describes
-the equivalent production cluster on AWS.
+A multi-tenant Kubernetes platform hosting independent application teams,
+some handling cardholder data. It runs locally on kind. OpenTofu describes
+the equivalent production cluster on EKS.
 
-"At the platform layer" is a boundary worth stating plainly. The platform
-provides controls that tenant applications inherit: identity, isolation,
-segmentation, policy enforcement, audit. It does not make a tenant's
-application compliant. A team that logs a PAN to stdout is non-compliant on a
-perfectly compliant platform. What the platform owes them is that the
-non-compliance is theirs alone and cannot spread.
+"PCI compliant at the platform layer" is a boundary worth stating. The
+platform provides controls tenants inherit: identity, isolation,
+segmentation, audit. It does not make a tenant's application compliant. A
+team logging a PAN to stdout is non-compliant on a perfectly compliant
+platform. What the platform owes them is that the failure is theirs alone
+and cannot spread.
 
 ## Where the truth lives
-
-Three files answer three different questions, and keeping them apart is a
-deliberate choice rather than an accident of layout.
 
 | File | Answers |
 | --- | --- |
 | `platform/keycloak/realm-platform.json` | Who exists, and which groups they are in |
-| `tenants/<name>.yaml` | Which tenants exist, and their shape: quota, CDE status, network |
-| `platform/rbac/tenant-clusterrole.yaml` | What any tenant group may do inside its namespace |
+| `tenants/<name>.yaml` | Which tenants exist: quota, CDE status, network |
+| `platform/rbac/tenant-clusterrole.yaml` | What any tenant group may do in its namespace |
 
-Someone joining a team is an identity change, not a cluster change. A tenant's
-quota changing is a cluster change, not an identity change. The permission
-model itself changes rarely and belongs to the platform team. Separating them
-means group membership can be managed by whoever runs the identity provider,
-with no cluster access at all, which is both an operational win and what PCI
-DSS requirement 7 expects of access administration.
+Someone joining a team is an identity change, not a cluster change. Group
+membership is managed by whoever runs the identity provider, with no cluster
+access at all, which is what PCI DSS requirement 7 expects of access
+administration.
 
-The realm JSON is a seed, not a database. Keycloak imports it at startup. In
-production the store is PostgreSQL and users arrive by federation from the
-corporate identity provider, with this file only bootstrapping the client and
-groups. It exists in this form so the platform can be reproduced with no
-external accounts.
+The join between the three is a string: the realm defines group
+`tenant-compycore`, and the chart derives the subject `oidc:tenant-compycore`
+from `name: compycore`. `make onboard` refuses if no realm user belongs to
+that group, because otherwise onboarding produces a healthy namespace nobody
+can reach and raises no error at all.
 
-**The join between the three is a string.** The realm defines a group
-`tenant-compycore`. The chart derives the RoleBinding subject
-`oidc:tenant-compycore` from `name: compycore` in the tenant file. They match
-by convention, and nothing validates that they do. Onboarding a tenant whose
-group does not exist in the realm produces a healthy-looking namespace that
-nobody can reach, with no error anywhere. That gap is listed in the compliance
-write-up.
+## Tenancy
 
-## Tenancy model
+**Namespace per tenant, with cardholder-data tenants pinned to dedicated,
+tainted nodes.**
 
-**Decision: one namespace per tenant, with cardholder-data tenants pinned to
-dedicated, tainted nodes.**
+At 3 tenants growing to 15, namespaces are the right granularity: scoped
+RBAC, quotas, and policy attachment points for almost no operational cost.
 
-At 3 tenants growing to 15, namespace-per-tenant is the right granularity.
-Namespaces give scoped RBAC, quotas, and policy attachment points for almost no
-operational cost.
+Node pinning is what makes it defensible for PCI. Namespaces are not a hard
+boundary. The kubelet and container runtime run as root on the node, outside
+any container, and can read every pod's filesystem and mounted secrets. An
+auditor can therefore argue every workload sharing a node with cardholder
+data sits inside the CDE, dragging the whole platform into quarterly scanning
+and annual penetration testing. Pinning keeps that scope to a known, small
+set of machines. It is a cost argument as much as a security one.
 
-The PCI dimension is what makes the node pinning necessary rather than
-decorative. Namespaces are not a hard security boundary: the kubelet and the
-container runtime run as root on the node, outside any container, and can read
-every pod's filesystem, mounted secrets, and environment. An auditor can
-therefore argue that every workload sharing a node with a cardholder-data
-workload sits inside the cardholder data environment. That would drag the
-entire platform into scope for quarterly vulnerability scans and annual
-penetration testing.
+**Rejected: cluster per tenant.** Correct at thousands, and the strongest
+isolation available. At 15 it multiplies control planes, upgrades, and
+certificate rotations fifteenfold, for isolation that node pinning already
+provides at the level PCI asks about.
 
-Pinning CDE tenants to their own nodes keeps that scope to a known, small set
-of machines. It is a cost argument as much as a security one.
-
-**Rejected: cluster per tenant.** Correct at thousands of tenants and the
-strongest isolation available, but at 15 tenants it multiplies control planes,
-upgrades, and certificate rotations by fifteen for isolation that node pinning
-already provides at the level PCI actually asks about.
-
-**Rejected: vcluster.** Genuinely good isolation of the control plane, and it
-solves the cluster-scoped-resources problem elegantly. Rejected because it adds
-an operational surface that itself has to be understood, patched, and defended
-to an auditor, and it does nothing for the data-plane scope question that
-drives PCI cost.
-
-## Local cluster and CNI
-
-**Decision: kind, with the default CNI disabled and Cilium installed in its
-place.**
-
-This is not a preference. kind's default CNI, kindnet, does not implement
-NetworkPolicy at all. A default-deny policy applied against it is accepted by
-the API server, stored in etcd, appears in `kubectl get`, and blocks nothing.
-Tenant network isolation would have been fiction.
-
-This is the general point that makes `make verify` necessary: NetworkPolicy is
-an API object, not an implementation. The API server only validates and
-persists it. Enforcement belongs entirely to the CNI. A platform claiming
-isolation has to demonstrate it, not assert it.
-
-**Rejected: Calico.** Equally capable for this use case. Cilium was chosen for
-eBPF enforcement, identity-based rather than IP-based policy, and a clearer
-path to layer 7 policy later.
-
-**Trade-off accepted: kube-proxy is left in place** rather than using Cilium's
-kube-proxy replacement, which would be faster and is the better production
-choice. Replacing it changes how NodePort traffic is handled, and the Keycloak
-NodePort is on the critical path for authenticating to the cluster at all.
-Not a risk worth taking for a local demo.
+**Rejected: vcluster.** Good control-plane isolation, and it solves
+cluster-scoped resources elegantly. Rejected because it adds an operational
+surface that must itself be patched and defended to an auditor, and does
+nothing for the data-plane scope question that drives PCI cost.
 
 ## Authentication
 
-**Decision: self-hosted Keycloak, realm imported from a committed JSON file,
-kubectl authenticating through the `oidc-login` plugin.**
+**Self-hosted Keycloak, realm imported from a committed JSON file, kubectl
+authenticating through the `oidc-login` plugin.**
 
-No static credential exists anywhere in the system. The kubeconfig handed to a
-tenant contains no secret, only instructions to obtain a token interactively.
-It is safe to commit to a repository. That is a direct answer to PCI DSS
-requirement 8.2.1, which prohibits shared and generic accounts.
+No static credential exists anywhere. The kubeconfig handed to a tenant
+contains no secret, only the cluster address, two CA certificates, and an
+instruction to log in interactively. It can be emailed, posted in Slack, or
+committed. That removes an entire control surface: no confidential
+distribution channel, no rotation, no inventory of who holds which token, no
+recall when someone leaves. This answers PCI DSS 8.2.1 directly.
 
-**Rejected: Dex with a GitHub connector.** Lighter and very idiomatic, but
-every reviewer would have to register their own GitHub OAuth application and
-edit configuration before they could log in, which undermines the
-reproducibility requirement.
+Sessions idle out after 15 minutes per PCI DSS 8.2.8. Tokens live 5 minutes
+and refresh silently, so it is idleness that forces a new login rather than
+elapsed time.
 
-**Rejected: client certificates.** They cannot be revoked without rebuilding
-the cluster CA, cannot carry group membership without reissuing, and are
-precisely the static credential the brief forbids.
-
-### The issuer URL
-
-An OIDC token carries the URL of its issuer, and the API server rejects any
-token whose issuer does not match its configuration byte for byte. So Keycloak
-must be reachable at one identical URL from two places in different network
-namespaces: the user's browser on the host, and the API server on the node.
-
-The solution is a single hostname, `keycloak.platform.local:8443`, resolved
-differently on each side. The host resolves it to `127.0.0.1`, where kind
-forwards port 8443 to the node's NodePort. The node resolves it to the
-Service's pinned ClusterIP. Pinning the ClusterIP rather than letting
-Kubernetes allocate one is what allows the node's hosts entry to be written
-immediately after cluster creation, before Keycloak exists.
-
-**Rejected: `localhost:8443` on both sides.** The obvious approach, and it does
-not work. NodePort services are not reachable over `127.0.0.1` from the node
-itself, which is hardening introduced for CVE-2020-8558. Verified empirically
-rather than assumed.
-
-**Rejected: the node's own IP address.** Works from both sides on Linux, but
-node IPs are not stable across a cluster rebuild, and the API server needs the
-issuer URL at creation time, before any node exists.
-
-**Rejected: a public wildcard domain such as `localtest.me`.** Would remove the
-one `sudo` step in setup, at the cost of making a local cluster depend on
-third-party DNS resolution.
-
-### Deferred: structured authentication configuration
-
-The API server is configured with the `--oidc-*` flags, which have been
-deprecated since Kubernetes 1.30 in favour of `--authentication-config` and an
-`AuthenticationConfiguration` file. The flags still work in 1.37 and are
-simpler, so they were used to get a working login first.
-
-The migration matters for more than tidiness. The flags accept exactly one
-issuer. `AuthenticationConfiguration` accepts multiple JWT authenticators,
-which is what would allow a realm per tenant, or a tenant federating their own
-corporate identity provider. That becomes relevant well before 5,000 tenants.
-
-### The identity provider runs inside the cluster it secures
-
-This is a circular dependency, and it is visible every time the platform
-starts. The API server is configured with an issuer URL and tries to fetch
-Keycloak's signing keys immediately. Keycloak is a pod, so it needs a CNI,
-which needs a cluster, which needs the API server. For the first few minutes
-the issuer does not exist and every retry logs a failure.
-
-It is not fatal because the authenticator initializes asynchronously and
-retries indefinitely. That is deliberate upstream behaviour: an unreachable
-identity provider taking down the control plane would turn a brief IdP outage
-into a total outage.
-
-The consequence matters more than the log noise. **While Keycloak is down, no
-tenant can authenticate, but certificate holders still can.** That is the
-reason the cluster admin certificate is a break-glass credential kept in a
-safe rather than something to eliminate: it is the only way into a cluster
-whose identity provider is the broken component.
-
-Running the identity provider outside the cluster removes the circularity
-entirely, and is what a production deployment should do. Keycloak is
-self-hosted here so the platform reproduces on any laptop with no external
-accounts, which the brief asks for explicitly. The trade-off is named rather
-than hidden.
-
-### Keycloak in development mode
-
-Keycloak runs with `start-dev` against in-memory H2. The realm is re-imported
-on every start, which makes the environment reproducible but means anything
-created through the admin console is lost on restart. Production would run
-`start --optimized` against PostgreSQL with persistent storage.
-
-MFA is not enabled. PCI DSS requires it for all access into the cardholder data
-environment, and Keycloak supports it as a realm-level required action. It is
-left off because enrolling TOTP in a live demo adds friction without
-demonstrating anything architectural. This is listed in the compliance gaps.
-
-### Session lifetimes
-
-PCI DSS 8.2.8 requires re-authentication after 15 minutes of idle, so sessions
-idle out at 15 minutes. Tokens live 5 minutes and are refreshed silently in
-the background, so an engineer logs in once and keeps working for up to the
-8 hour session maximum. It is idleness that forces a new login, not elapsed
-time.
-
-The token lifetime has to sit comfortably inside the idle timeout. Setting
-both to 15 minutes, which was the first attempt, leaves no refresh window: the
-token expires at the same instant the session is considered idle, so the
-silent refresh fails exactly when it is needed and the user is thrown into a
-browser login. Short token, longer session.
-
-Applying a 15 minute idle timeout to every tenant is stricter than the
-standard requires, since tenants not handling cardholder data are out of PCI
-scope entirely. Differentiating would mean a separate Keycloak client per
-scope, which is the same work as supporting multiple authenticators, and is
-recorded as a gap rather than pretended away.
-
-### Revocation
-
-The API server verifies tokens offline and never calls back to Keycloak during
-a request, so an issued token cannot be cancelled. What that costs depends on
-what is being revoked:
+**Revocation** is the subtle part, because the API server verifies tokens
+offline and never calls back during a request:
 
 | Action | Takes effect | Why |
 | --- | --- | --- |
-| Delete the RoleBinding | Immediately | Authorization is evaluated on every single request |
-| Remove from the Keycloak group | Within 5 minutes | The group is baked into the token until it expires |
-| Disable the user in Keycloak | Within 5 minutes | Existing token stays valid, refresh is refused |
+| Delete the RoleBinding | Immediately | Authorization is evaluated every request |
+| Remove from the Keycloak group | Within 5 minutes | The group is baked into the token |
+| Disable the user | Within 5 minutes | Existing token valid, refresh refused |
 
-The worst case is therefore the token lifetime, five minutes, not the eight
-hour session maximum. That maximum governs how long someone can keep
-refreshing before being forced through a browser login again. It is not how
-long a token stays valid.
+The instant kill switch is removing the RBAC binding. Authentication being
+cached does not mean authorization is.
 
-The instant kill switch is removing the RBAC binding, because authentication
-being cached does not mean authorization is. Every request is authorized
-afresh.
+**Rejected: Dex with a GitHub connector.** Lighter and idiomatic, but every
+reviewer would need to register their own OAuth application before logging
+in, which breaks reproducibility.
 
-## Bootstrap tier versus GitOps tier
+**Rejected: client certificates.** Cannot be revoked without rebuilding the
+cluster CA, cannot carry group membership without reissuing, and are exactly
+the static credential the brief forbids.
 
-> Partly built. Cilium and Keycloak are installed by the Makefile as
-> described. Argo CD, and the GitOps tier above it, are not yet in the repo.
+**Accepted circularity:** the identity provider runs inside the cluster it
+secures, so while Keycloak is down no tenant can authenticate. The admin
+certificate is therefore a break-glass credential kept in a safe rather than
+something to eliminate: it is the only way into a cluster whose identity
+provider is the broken component. Production runs the IdP outside the
+cluster.
 
-Cilium, Keycloak, and Argo CD are installed imperatively by the Makefile.
-Everything above them is managed declaratively by Argo CD.
+## Authorization
 
-This looks inconsistent for a GitOps platform, and the line is deliberate.
-Argo CD is pods. Pods cannot get an IP or reach the API server before a CNI
-exists, so Argo CD cannot install the CNI, and it cannot install itself.
-GitOps has to start somewhere. The useful question is not whether everything is
-in Git but whether the boundary is explicit.
+**One `platform:tenant` ClusterRole, bound per namespace by a RoleBinding,
+with a group as the subject rather than a user.**
 
-In production that bootstrap tier belongs to the cluster provisioner. The
-OpenTofu module here stops at infrastructure: a Helm provider would have to
-authenticate against a cluster that does not exist at plan time, and the brief
-requires a clean plan. Addons would be a second apply. The Makefile stands in
-for both locally.
+A ClusterRole is only a definition. Binding it with a RoleBinding rather than
+a ClusterRoleBinding is what confines it to one namespace. No person is named
+in cluster state anywhere, so the audit trail for "who could reach this
+namespace" lives in the identity provider.
 
-## Infrastructure as code
+RBAC is purely additive with no deny rule, so the interesting content is what
+is absent. **Cluster-scoped resources are unreachable by construction**: a
+RoleBinding cannot grant them at all. That is a structural answer rather than
+a rule someone must remember to write.
 
-**Decision: OpenTofu rather than Terraform.**
+Withheld inside the namespace: write on NetworkPolicies, since a tenant that
+can delete its own default-deny can opt out of isolation; write on quota and
+LimitRanges; write on Roles, RoleBindings and ServiceAccounts; and
+`pods/exec`, `pods/attach` and `pods/portforward`.
 
-The brief accepts either and the HCL is identical. OpenTofu encrypts state
-client-side, where Terraform leaves that to the backend and S3 with SSE-KMS
-still shows plaintext to anyone holding bucket read. Not exercised here: this
-plans and never applies, so no state is written. Licensing is the other half
-of the reason.
+Port-forward was granted at first. `exec` was denied because a shell in a
+running pod bypasses every admission policy applied at creation and, in a
+CDE, is direct access to live data. Forwarding a database port to a laptop
+reaches the same data by another route, so the reasoning did not survive
+contact with itself and both are now denied. The replacement is a separate
+time-bound audited break-glass role, which is a workflow rather than a
+manifest and is listed in the gaps.
 
-## Reproducibility
+**RBAC alone is insufficient, and no policy engine was added.** RBAC decides
+whether a tenant may create a Service, not whether that Service may be a
+LoadBalancer. ResourceQuota closes the gap by capping `services.nodeports`
+and `services.loadbalancers` at zero, so the API server refuses them outright
+with no admission controller involved. The same quota makes resource requests
+mandatory, and the LimitRange supplies defaults so a tenant's first
+deployment is not rejected by a rule they cannot see.
 
-Every component version is pinned in `platform/config.env`, which the
-Makefile includes and scripts can source. Pinning a Helm chart version
-transitively pins its images, because the charts carry digest-pinned
-references, so a reviewer running this next month gets byte-identical
-containers rather than whatever a tag points at that day.
+**Rejected: Kyverno or an admission policy engine.** Every policy it would
+have carried is already enforced. NodePort and LoadBalancer by quota,
+NetworkPolicy edits by RBAC omission, resource limits by LimitRange, and
+cross-namespace secret references by Kubernetes, which has no field for them.
+A second mechanism duplicating the first is not defence in depth, it is
+another component to patch and defend to an auditor.
 
-Generated material, TLS keys in particular, is written to a gitignored
-`.local/` directory and never committed.
+**The tenant file is itself an attack surface.** It is Helm values, so an
+unvalidated `clusterRole:` field would let a merged file bind `cluster-admin`
+inside its own namespace, and RBAC's escalation prevention would not stop it
+because the applying identity already holds more. The permitted ClusterRoles
+and the group prefix are therefore hardcoded in the chart templates rather
+than exposed as values: an allowlist that is itself a value can be raised by
+the file being checked.
+
+## Network isolation
+
+**Default deny, both directions, on every tenant namespace, enforced by
+Cilium.**
+
+The CNI choice is not a preference. kind's default, kindnet, does not
+implement NetworkPolicy at all. A default-deny policy applied against it is
+accepted by the API server, stored, shown by `kubectl get`, and enforces
+nothing. Tenant isolation would have been fiction.
+
+That is the general point: NetworkPolicy is an API object, not an
+implementation. Enforcement belongs entirely to the CNI, so a platform
+claiming isolation has to demonstrate it. `make verify` sends real packets
+between two tenants and asserts both that cross-tenant traffic fails and that
+same-namespace traffic succeeds. A test proving only that traffic was blocked
+would also pass against a CNI dropping everything, which is a broken platform
+rather than a secure one.
+
+Tenants can read their policies and cannot write them. Cross-tenant traffic
+is opened by `allowIngressFromNamespaces` in the tenant file, so an exception
+is a reviewed change rather than a tenant's unilateral decision. Internet
+egress is on by default and off for CDE tenants, since unrestricted outbound
+is how card data leaves, and the allowance subtracts the RFC 1918 ranges so
+"may reach the internet" does not quietly become "may reach every other
+tenant".
+
+**Rejected: Calico.** Equally capable here. Cilium was chosen for eBPF
+enforcement, identity-based rather than IP-based policy, and a clearer path
+to layer 7 policy.
 
 ## Onboarding and offboarding
 
-> Incomplete. The tenant chart and the ApplicationSet are not built yet.
+**A tenant is a file: `tenants/<name>.yaml`.** It expands into a namespace,
+quota, LimitRange, RBAC bindings, default-deny policies, and Pod Security
+Admission labels at `restricted`. A tenant accepting every default is one
+line. Onboarding is `make onboard`; offboarding is `make offboard` and
+deleting the file.
 
-**Decision: a tenant is a YAML file in `tenants/`.** An Argo CD ApplicationSet
-with a git generator expands each file into a namespace, resource quota, limit
-range, RBAC bindings, default-deny network policies, Pod Security Admission
-labels, and an Argo CD AppProject. Onboarding is a merged pull request.
-Offboarding is a deleted file, with Argo CD pruning everything the file
-produced.
+**Intended: an Argo CD ApplicationSet with a git generator over `tenants/`,**
+making onboarding a merged pull request and offboarding a deleted file. That
+matters beyond tidiness. The git history becomes the change-control record
+PCI DSS 6.5.1 expects, naming who requested a tenant, who approved it, and
+when, rather than a ticket describing a manual `kubectl` session. It also
+brings drift correction, which is a real control for a platform whose central
+claim is that tenants cannot dismantle their own isolation.
 
-That makes both operations reviewable, auditable, and revertible by people who
-are not cluster administrators, which matters for PCI change control. The
-record of who granted a tenant access, when, and who approved it is the git
-history rather than a ticket describing a manual `kubectl` session.
+Today the apply step is manual, unaudited, and needs cluster credentials.
+That is the honest status.
 
-### Credential distribution stops being a problem
+**Bootstrap versus GitOps.** Cilium, Keycloak, and the shared ClusterRoles
+are installed imperatively by the Makefile; everything above them is intended
+to be reconciled. This is not an inconsistency. Argo CD is pods, and pods
+need a CNI before they can get an IP, so it can install neither the CNI nor
+itself. GitOps has to start somewhere, and the useful question is whether the
+boundary is explicit. In production that tier belongs to the cluster
+provisioner: the OpenTofu module stops at infrastructure, because a Helm
+provider would have to authenticate against a cluster that does not exist at
+plan time, and the brief requires a clean plan.
 
-Each tenant user gets a kubeconfig from `scripts/gen-kubeconfig.sh`. It
-contains no credential, only the address of the cluster, two CA public
-certificates, and an instruction to run `kubectl oidc-login`.
+## Scale: 3, 15, 5,000
 
-This is worth stating explicitly because of what it removes. Distributing a
-static token is itself a security control: it needs a confidential channel,
-rotation, an inventory of who holds which token, and revocation when someone
-leaves. None of that applies here. The file can be emailed, posted in Slack,
-or committed to the tenant's own repository, because holding it grants nothing
-without an interactive login against Keycloak.
+**To 15, nothing structural changes.** Namespace-per-tenant holds, a tenant
+stays one file, and RBAC is already per-namespace. What changes is sizing:
+the current quotas are set against one laptop, and fifteen tenants need real
+nodes.
 
-Access is granted and removed entirely through Keycloak group membership and
-the RBAC bindings generated from the tenant file. The kubeconfig never needs
-to be reissued or recalled.
+**Into the hundreds, three things break, in order.** The API server is
+configured with the `--oidc-*` flags, which accept exactly one issuer.
+Migrating to `--authentication-config` allows multiple JWT authenticators,
+which is what enables a realm per tenant, or a tenant federating its own
+corporate identity provider. Before that, a single Keycloak realm holding one
+group per tenant becomes an administrative bottleneck. And a single Argo CD
+instance reconciling every tenant needs sharding.
 
-## Still to write
+**At 5,000, namespace-per-tenant on one cluster is the wrong shape.** Not
+because namespaces run out, but because one API server and one etcd become a
+shared failure domain and a noisy-neighbour surface for 5,000 unrelated
+teams, and the blast radius of one bad admission webhook is everyone. The
+move is a cell architecture: many clusters of a few hundred tenants each,
+with placement as a platform concern and the tenant file unchanged. The unit
+of onboarding stays a reviewed file, which is why that choice matters more
+than it appears at three tenants.
 
-- Authorization: the RBAC model and why admission control is required alongside it
-- Network isolation: default-deny and the explicit allow mechanism
-- Onboarding and offboarding
-- Scale: what changes at 15 tenants and at 5,000
-- Compliance: control mapping and the gap write-up
-- Optional extras: noisy neighbours and internal-only services
+PCI pushes the same way independently. At scale the cardholder data
+environment becomes its own cluster rather than a node pool, shrinking audit
+scope from "a pool inside the shared cluster" to "this cluster", and making
+the segmentation argument structural rather than a matter of taints.
+
+## Compliance
+
+Implemented at the platform layer:
+
+| Control | Requirement | Where |
+| --- | --- | --- |
+| No shared or static credentials, unique per-user identity | 8.2.1 | OIDC login; kubeconfig holds no secret |
+| 15 minute idle re-authentication | 8.2.8 | Keycloak session settings |
+| Access by role, administered in the IdP | 7.2.1 | Group-bound RBAC |
+| Default-deny network segmentation | 1.2.1, 1.3 | Cilium NetworkPolicy, tested |
+| No unrestricted egress from the CDE | 1.3.2 | `allowInternetEgress: false` |
+| CDE scope reduction | Scope definition | Reserved, tainted node pool |
+| Container hardening | 2.2 | Pod Security Admission `restricted` |
+| Secrets encrypted at rest | 3.5.1 | KMS envelope encryption (production) |
+| Audit logging, 12 month retention | 10.2, 10.5.1 | EKS control plane logs (production) |
+| Change control through reviewed history | 6.5.1 | Tenant files (partial, see onboarding) |
+
+**Gaps, in the order I would close them.**
+
+*MFA is not enabled* (8.4.2). Keycloak supports it as a realm required
+action. Left off because enrolling TOTP during a live demo adds friction
+without demonstrating anything architectural. This is the largest single gap.
+
+*No log aggregation or alerting* (10.3, 10.4). Control plane audit logs are
+enabled in production, but nothing ships, retains, or alerts on them locally,
+and an audit log nobody reads meets the letter of the requirement only.
+
+*No image vulnerability scanning* (6.3.2, 11.3.1) and *no runtime threat
+detection* (11.5.1). Trivy in CI and Falco in-cluster are the conventional
+answers, omitted as a scope decision rather than an oversight.
+
+*No break-glass role.* Denying exec, attach and port-forward removes the
+normal debugging path. The replacement is a time-bound, approved, audited
+role, which is a request workflow rather than a manifest.
+
+*CDE node pinning is not enforced locally.* The taint exists in the OpenTofu
+module; kind only applies the label. Closing it needs admission-time mutation
+to attach the toleration and nodeSelector to CDE tenants' pods.
+
+*One undifferentiated tenant role.* 7.2.1 expects access needs defined per
+role. One role is defensible at 3 tenants and is not at 50. A read-only tier
+is the obvious next one, and the chart already accepts a list of tiers.
+
+*Pod Security Admission does not fail closed.* Namespaces carry enforce
+labels, so a namespace created without them gets no enforcement, silently. A
+cluster-wide `AdmissionConfiguration` default would make labels an explicit
+opt-out instead.
+
+*Keycloak runs in development mode* against in-memory H2, so the realm
+re-imports on every start. Production runs `start --optimized` against
+PostgreSQL.
+
+## Optional extras
+
+**Noisy neighbours.** ResourceQuota and LimitRange bound what a tenant can
+consume; they do not guarantee what it receives. A real guarantee needs
+Guaranteed QoS, requests equal to limits so the kubelet never throttles or
+evicts the workload under pressure, plus a dedicated node pool for the
+opted-in tenant, reserved by taint exactly as the CDE pool is. For
+latency-sensitive workloads the static CPU manager policy pins cores and
+stops a neighbour costing cache locality. The mechanism already exists in
+this design; opting in is a second reason to use it.
+
+**Internal-only services.** Never a public ingress. An internal load balancer
+in the private subnets, which the OpenTofu module already tags for with
+`kubernetes.io/role/internal-elb`, plus split-horizon DNS so the name
+resolves only inside the VPC, reached from the corporate network over VPN or
+Direct Connect. The EKS control plane is configured exactly this way, with
+`endpoint_public_access = false`: there is no public endpoint to attack and
+no allowlist to maintain and get wrong.
