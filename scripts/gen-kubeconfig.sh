@@ -107,6 +107,10 @@ echo
 echo "Try it:"
 echo "    KUBECONFIG=$OUT kubectl get pods"
 echo
-echo "A browser opens. Log in as $USER_NAME, password 'password'."
+# Read from the realm rather than restated here, so a password change in one
+# place cannot leave this line confidently telling people the wrong thing.
+PASSWORD=$(jq -r --arg u "$USER_NAME" \
+	'.users[] | select(.username == $u) | .credentials[0].value' "$REALM_FILE")
+echo "A browser opens. Log in as $USER_NAME, password '$PASSWORD'."
 echo "Expect authentication to succeed and authorization to fail: there is no"
 echo "RBAC yet, so the error should name the user and their groups."

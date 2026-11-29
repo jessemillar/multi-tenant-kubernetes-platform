@@ -45,6 +45,21 @@ spec:
     metadata:
       labels:
         app: keycloak
+      annotations:
+        # Checksum of the realm file, substituted by scripts/install-keycloak.sh.
+        #
+        # The ConfigMap holding the realm has a fixed name, so editing the
+        # realm changes its contents in place and leaves this Deployment
+        # untouched. Kubernetes sees nothing to do, the running pod keeps the
+        # copy it mounted at startup, and Keycloak only imports a realm once
+        # when it starts. The edit therefore appears to apply and silently
+        # does nothing, which is how a password policy was observed to be
+        # "configured" while the live realm still reported null.
+        #
+        # Putting the checksum in the pod template makes the Deployment
+        # itself change whenever the realm does, so Kubernetes rolls it. That
+        # is the declarative version of remembering to restart.
+        platform.local/realm-checksum: REALM_CHECKSUM_PLACEHOLDER
     spec:
       securityContext:
         runAsNonRoot: true

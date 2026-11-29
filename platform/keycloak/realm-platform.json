@@ -10,6 +10,15 @@
   "accessTokenLifespan": 300,
   "ssoSessionIdleTimeout": 900,
   "ssoSessionMaxLifespan": 28800,
+
+  "passwordPolicy": "length(12) and digits(1) and lowerCase(1) and upperCase(1) and passwordHistory(4)",
+
+  "bruteForceProtected": true,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 1800,
+  "maxFailureWaitSeconds": 3600,
+  "permanentLockout": false,
+
   "groups": [
     {
       "name": "platform-admins",
@@ -89,7 +98,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "password",
+          "value": "Tenant-Demo-2026",
           "temporary": false
         }
       ],
@@ -107,7 +116,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "password",
+          "value": "Tenant-Demo-2026",
           "temporary": false
         }
       ],
@@ -125,7 +134,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "password",
+          "value": "Tenant-Demo-2026",
           "temporary": false
         }
       ],

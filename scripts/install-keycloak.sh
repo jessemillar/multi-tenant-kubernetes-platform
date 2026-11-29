@@ -35,7 +35,17 @@ kubectl -n keycloak create configmap keycloak-realm \
 	--dry-run=client -o yaml | kubectl apply -f -
 
 echo "==> Deployment"
-sed "s|KEYCLOAK_VERSION_PLACEHOLDER|$KEYCLOAK_VERSION|" "$MANIFEST" | kubectl apply -f -
+# The checksum is why editing the realm actually takes effect. See the comment
+# on the annotation in the manifest: the ConfigMap name is fixed, so without
+# this the Deployment never changes and the running pod keeps serving the
+# realm it imported at startup.
+# Field 1 only. sha256sum prints "<hash>  <filename>", and that filename is
+# an absolute path, so keeping it would make the annotation differ between
+# checkouts and roll the Deployment for no reason.
+REALM_CHECKSUM=$(sha256sum "$REALM" | cut -d' ' -f1)
+sed -e "s|KEYCLOAK_VERSION_PLACEHOLDER|$KEYCLOAK_VERSION|" \
+	-e "s|REALM_CHECKSUM_PLACEHOLDER|$REALM_CHECKSUM|" \
+	"$MANIFEST" | kubectl apply -f -
 
 echo "==> Waiting for rollout"
 kubectl -n keycloak rollout status deployment/keycloak --timeout=5m
