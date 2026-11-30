@@ -31,7 +31,11 @@ section() {
 
 # NotReady until Cilium runs: Kubernetes will not call a node ready while
 # nothing can give its pods an IP.
-section "nodes" kubectl get nodes
+#
+# The ZONE column surfaces `platform.local/zone`, which marks the worker
+# reserved for cardholder data. The label is the only visible half of that
+# reservation locally, so printing it is what lets the demo point at it.
+section "nodes" kubectl get nodes -L platform.local/zone
 
 # Empty until `make argocd`, then one per file in tenants/.
 section "argo cd applications" kubectl -n argocd get applications
