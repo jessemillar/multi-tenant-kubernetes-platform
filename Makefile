@@ -11,7 +11,7 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster rbac cilium keycloak argocd sync kubeconfig onboard offboard status verify watch
+.PHONY: help up down certs cluster rbac admission cilium keycloak argocd sync kubeconfig onboard offboard status verify watch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -24,7 +24,13 @@ help: ## Show this help
 # else, but they must exist before any tenant is onboarded: the tenant chart
 # renders RoleBindings that reference them, and a RoleBinding pointing at a
 # missing ClusterRole is accepted without error and grants nothing.
-up: certs cluster rbac cilium keycloak argocd ## Bring the whole platform up from scratch
+#
+# The admission policies are API objects on the same footing, and must precede
+# argocd for the same class of reason. A CDE tenant's pod created before the
+# policy exists is admitted without the nodeSelector, lands wherever the
+# scheduler likes, and reports Running. Nothing later moves it, and nothing
+# reports it, so the only symptom is cardholder data on an unreserved node.
+up: certs cluster rbac admission cilium keycloak argocd ## Bring the whole platform up from scratch
 	@echo
 	@echo "Platform is up. Generate a tenant kubeconfig with:"
 	@echo "    make kubeconfig USER_NAME=mike"
@@ -49,6 +55,9 @@ cluster: ## Create the kind cluster (requires certs)
 
 rbac: ## Apply the shared platform ClusterRoles
 	kubectl apply -f platform/rbac/
+
+admission: ## Apply the admission policies that pin CDE workloads
+	kubectl apply -f platform/admission/
 
 cilium: ## Install the CNI that actually enforces NetworkPolicy
 	helm repo add cilium https://helm.cilium.io/ >/dev/null

@@ -1,0 +1,126 @@
+# Pins a cardholder-data tenant's pods onto the reserved node pool, and keeps
+# them off everything else.
+#
+# This is scope reduction rather than scheduling preference. An auditor can
+# argue that every workload sharing a node with cardholder data is inside the
+# CDE, because the kubelet and container runtime run as root outside any
+# container and can read every pod on the node. Keeping the CDE to a known set
+# of nodes is what keeps quarterly scanning and annual penetration testing
+# bounded to a known set of nodes.
+#
+# The node carries a label and a taint (platform/kind/cluster.yaml locally,
+# aws_eks_node_group.cde in tofu/nodes.tf in production) and they do opposite
+# jobs: the label pins CDE workloads on, the taint keeps everyone else off.
+# Neither reaches a tenant's pod spec, which is the third piece and lives
+# here. A tenant's pod spec is not the platform's to write, and asking tenants
+# to add a nodeSelector themselves would make a PCI scope boundary depend on
+# every tenant remembering to opt in.
+#
+# Why this and not a policy engine: nothing had to be installed. The API
+# server ships MutatingAdmissionPolicy, it is GA at
+# admissionregistration.k8s.io/v1 on the pinned node image, and its admission
+# plugin is enabled by default, so this is a declaration rather than a
+# deployment. Kyverno or a custom webhook would have been a controller to run,
+# certificates to rotate, and a new failure mode in front of every pod
+# creation in the cluster. docs/design.md records this choice.
+#
+# The label key and value are CDE_NODE_LABEL_KEY and CDE_NODE_LABEL_VALUE in
+# platform/config.env, which YAML cannot read. Change them in both places.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: cde-node-pinning
+spec:
+  # Fail closed. If this policy cannot be evaluated, a CDE tenant's pod is
+  # rejected rather than admitted unpinned, because an unpinned pod is an
+  # undetectable expansion of CDE scope and a rejected one is a visible
+  # outage.
+  failurePolicy: Fail
+
+  # CREATE only. nodeSelector and tolerations are immutable on a running pod,
+  # so there is no update to intercept. A Deployment's template is not
+  # matched, and does not need to be: every pod reaches the API server as its
+  # own CREATE, whatever created it.
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+
+  reinvocationPolicy: Never
+
+  mutations:
+    # JSONPatch rather than ApplyConfiguration, and the reason is
+    # spec.tolerations being an atomic list.
+    #
+    # An ApplyConfiguration mutation replaces an atomic list wholesale. The
+    # DefaultTolerationSeconds admission plugin runs earlier in the chain and
+    # has already added the node.kubernetes.io/not-ready and unreachable
+    # tolerations that give a pod its five minute eviction grace, so applying
+    # a tolerations list here would silently delete them from exactly the
+    # workloads least able to afford an instant eviction. A JSONPatch can
+    # append instead.
+    - patchType: JSONPatch
+      jsonPatch:
+        # nodeSelector is replaced, not merged, and that is deliberate.
+        # Selector terms are ANDed, so merging would let a tenant add
+        # kubernetes.io/hostname and leave its own pod permanently
+        # unschedulable. Replacing means a tenant cannot opt out of the
+        # pinning and cannot break it either.
+        #
+        # `add` on an object member creates it or overwrites it. `replace`
+        # would fail on a pod that set no nodeSelector at all, which is most
+        # of them.
+        expression: >
+          [
+            JSONPatch{
+              op: "add",
+              path: "/spec/nodeSelector",
+              value: {"platform.local/zone": "cde"}
+            }
+          ] + (
+            has(object.spec.tolerations)
+              ? [
+                  JSONPatch{
+                    op: "add",
+                    path: "/spec/tolerations/-",
+                    value: {
+                      "key": "platform.local/zone",
+                      "operator": "Equal",
+                      "value": "cde",
+                      "effect": "NoSchedule"
+                    }
+                  }
+                ]
+              : [
+                  JSONPatch{
+                    op: "add",
+                    path: "/spec/tolerations",
+                    value: [{
+                      "key": "platform.local/zone",
+                      "operator": "Equal",
+                      "value": "cde",
+                      "effect": "NoSchedule"
+                    }]
+                  }
+                ]
+          )
+---
+# What scopes the policy to cardholder-data tenants.
+#
+# The selector reads the namespace label the tenant chart already applies from
+# the tenant file's `cde` flag, in charts/tenant/templates/_helpers.tpl. So
+# one line of YAML in tenants/<name>.yaml is what moves a tenant onto the
+# reserved pool, with nothing here to keep in step and no list of CDE tenants
+# anywhere.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: cde-node-pinning
+spec:
+  policyName: cde-node-pinning
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        platform.local/cde: "true"

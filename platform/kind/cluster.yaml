@@ -90,9 +90,46 @@ nodes:
 
   - role: worker
 
+  # Two general workers rather than one, and the second is not spare capacity.
+  #
+  # `make verify` asserts that a non-CDE tenant is NOT placed on the reserved
+  # worker. With only one general worker that assertion passes because there
+  # was nowhere else to go, not because nothing pinned the pod, which is a
+  # check that proves the platform works while measuring nothing. The control
+  # needs a real alternative to be a control at all.
+  - role: worker
+
   - role: worker
     # Tenants handling cardholder data are pinned here, keeping the PCI DSS
     # cardholder data environment down to a known set of nodes rather than
     # every node in the cluster. See docs/design.md.
+    #
+    # The label and the taint are both needed and do opposite jobs. The label
+    # pins CDE workloads ON, via the nodeSelector injected at admission. The
+    # taint keeps everything else OFF, which is the half that matters for
+    # scope: any pod sharing this node would be inside the CDE, because the
+    # kubelet and runtime run as root outside any container and can read every
+    # pod on it. A label alone lets neighbours land here. A taint alone lets
+    # CDE pods drift elsewhere.
+    #
+    # platform/admission/cde-node-pinning.yaml attaches the matching
+    # nodeSelector and toleration, because a tenant's own pod spec is not the
+    # platform's to write.
+    #
+    # Key and value are CDE_NODE_LABEL_KEY and CDE_NODE_LABEL_VALUE in
+    # platform/config.env, which YAML cannot read. Change them in both places.
     labels:
       platform.local/zone: cde
+
+    # kind has no `taints` field on a node, only `labels`, so the taint is
+    # applied through the kubeadm config it generates for the join. Workers
+    # join with JoinConfiguration, where nodeRegistration.taints replaces the
+    # default empty list.
+    kubeadmConfigPatches:
+      - |
+        kind: JoinConfiguration
+        nodeRegistration:
+          taints:
+            - key: platform.local/zone
+              value: cde
+              effect: NoSchedule
