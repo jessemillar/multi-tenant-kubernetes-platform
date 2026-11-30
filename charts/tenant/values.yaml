@@ -107,6 +107,26 @@ network:
   # Platform-owned: tenants can read their policies but not write them.
   allowIngressFromNamespaces: []
 
+  # Namespaces this tenant may send traffic to, beyond its own.
+  #
+  # Both fields are required for a packet to cross, and that is the design
+  # rather than an inconvenience. NetworkPolicy is enforced at both ends, so
+  # the sender's namespace must permit the egress and the receiver's must
+  # permit the ingress. Each lives in its own tenant file, so opening a path
+  # takes a change to both and neither tenant can do it alone.
+  #
+  # This was found by testing. The ingress field alone renders a policy that
+  # looks like an exception and moves no traffic, because the sender's egress
+  # still denies private address space. Blocked with the ingress grant only,
+  # reachable once both sides were set.
+  #
+  # Not gated on `cde`, unlike internet egress, because a named in-cluster
+  # peer is a reviewed destination rather than the open internet. Worth
+  # stating what it costs: a CDE tenant reaching another namespace can pull
+  # that namespace into CDE scope as a connected system, so this is a
+  # compliance decision on a CDE tenant and not only a networking one.
+  allowEgressToNamespaces: []
+
   # Allow pods in this namespace to reach each other. Almost always wanted:
   # without it a tenant's own frontend cannot reach its own backend.
   allowSameNamespace: true

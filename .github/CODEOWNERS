@@ -1,0 +1,47 @@
+# Who must approve a change before it can merge.
+#
+# The platform's authorization story leans on review in two places that
+# nothing in the cluster can enforce: the quota and `cde` values in a tenant
+# file are trusted as written, and the chart decides what a tenant file is
+# permitted to express. Argo CD applies whatever is on the tracked branch, so
+# the merge is the last point at which a human sees the change.
+#
+# Without this file and branch protection on that branch, "a reviewed pull
+# request" is a convention rather than a control, and PCI DSS 6.5.1 asks for
+# a control. This is the half that lives in the repository. The other half is
+# a branch protection rule requiring pull requests, requiring code owner
+# review, and forbidding direct pushes to the tracked branch, which is
+# configured in the forge rather than committed.
+#
+# Replace the owner below with the platform team's handle. It is one account
+# here because this repository has one author.
+#
+# Branch protection is deliberately NOT enabled on this repository, and this
+# file alone changes nothing without it. Two reasons. The demo pushes directly
+# to the tracked branch, so a rule requiring pull requests would break the
+# walkthrough. And GitHub does not let an author approve their own pull
+# request, so a rule requiring one approval on a single-author repository
+# cannot be satisfied at all.
+#
+# None of this affects reproducibility. CODEOWNERS is a forge feature, so it
+# has no bearing on `make up`, on Argo CD cloning the repository, or on
+# anything run locally, and a fork inherits no protection rules.
+
+# Everything, unless something more specific matches below.
+*                           @jessemillar
+
+# Tenant definitions. A file here creates a namespace, binds an identity
+# provider group to it, sets the resource ceiling, and declares whether the
+# tenant is inside the cardholder data environment. Nothing downstream
+# validates those values.
+/tenants/                   @jessemillar
+
+# The tenant chart decides what a tenant file may express, including the
+# ClusterRole allowlist and the group prefix. A change here can widen every
+# tenant at once.
+/charts/                    @jessemillar
+
+# Cluster-wide controls: the shared ClusterRoles, the CDE admission policy,
+# the API server flags, and the realm that is the source of truth for who
+# exists.
+/platform/                  @jessemillar

@@ -39,6 +39,37 @@ from `name: compycore`. `make onboard` refuses if no realm user belongs to
 that group, because otherwise onboarding produces a healthy namespace nobody
 can reach and raises no error at all.
 
+## Who is trusted with what
+
+Stated plainly, because the rest of the document assumes it.
+
+Tenant files are written and approved by the platform team, not by the teams
+being onboarded. This is internal multi-tenancy: application teams at one
+company, not customers self-serving. So the reviewer of a tenant file is a
+platform engineer, and several values in that file are trusted as written.
+`cde` is a self-declaration no cluster can validate, since whether a workload
+touches cardholder data is a data-flow question answered by people. The quota
+is trusted to be sized sensibly, and nothing in the chart enforces a ceiling.
+
+What is deliberately *not* trusted to review, and why those two are different:
+the chart hardcodes the ClusterRoles a tenant file may bind and the identity
+provider group prefix, rather than exposing them as values. The distinction is
+recoverability. An oversized quota is visible within minutes as other tenants'
+pods go Pending, and is fixed by editing a file. A tenant file binding
+`cluster-admin` defeats the authorization model silently, RBAC's own
+escalation prevention cannot catch it because the applying identity already
+holds more, and nothing afterwards looks wrong. Guard what is silent and
+unrecoverable, accept review for what is loud and reversible.
+
+That makes review a load-bearing control, so it needs to be enforced rather
+than assumed. `.github/CODEOWNERS` requires a platform-team approver on
+`tenants/`, `charts/` and `platform/`, and the other half is a branch
+protection rule forbidding direct pushes to the tracked branch. Argo CD
+applies whatever is on that branch, so the merge is the last point a human
+sees the change, and PCI DSS 6.5.1 wants that point to be a control rather
+than a convention. Both are off in this repository, for demo reasons recorded
+in the CODEOWNERS file itself.
+
 ## Tenancy
 
 **Namespace per tenant, with cardholder-data tenants pinned to dedicated,
@@ -240,9 +271,29 @@ same-namespace traffic succeeds. A test proving only that traffic was blocked
 would also pass against a CNI dropping everything, which is a broken platform
 rather than a secure one.
 
-Tenants can read their policies and cannot write them. Cross-tenant traffic
-is opened by `allowIngressFromNamespaces` in the tenant file, so an exception
-is a reviewed change rather than a tenant's unilateral decision. Internet
+Tenants can read their policies and cannot write them. An exception is
+`allowIngressFromNamespaces` in the tenant file, so it is a reviewed change
+rather than a tenant's unilateral decision.
+
+**Opening a path takes two fields in two tenant files, and that was a
+correction rather than a plan.** The ingress field shipped alone at first,
+which looked complete and moved no traffic. NetworkPolicy is enforced at both
+ends, and a sending tenant's egress allows only DNS, its own namespace, and
+the internet with RFC 1918 subtracted. Every other tenant sits inside those
+private ranges, so the receiver's invitation was inert and the policy listing
+it looked exactly like a working exception.
+
+Found by sending packets rather than by reading the chart: blocked with the
+ingress grant alone, reachable once an egress policy was added to the sender.
+So `allowEgressToNamespaces` now exists as its own field, and the pair is
+required.
+
+The accident turned out to be the better design. A path needs both tenants'
+files changed, so neither can open one unilaterally, and two reviewers are
+involved by construction rather than by policy. `make verify` asserts the
+default-deny with real packets; the exception was proven the same way, with a
+third tenant as the control to confirm that granting egress to one peer does
+not open the rest. Internet
 egress is on by default and off for CDE tenants, since unrestricted outbound
 is how card data leaves, and the allowance subtracts the RFC 1918 ranges so
 "may reach the internet" does not quietly become "may reach every other
@@ -293,7 +344,21 @@ stays one file, and RBAC is already per-namespace. What changes is sizing:
 the current quotas are set against one laptop, and fifteen tenants need real
 nodes.
 
-**Into the hundreds, three things break, in order.** The API server is
+**The first thing to give way is the reviewer, not the software.** Onboarding
+is mediated by the platform team, and the trust model above leans on a
+reviewer who knows what a sensible quota looks like and whether a team really
+handles cardholder data. That holds at 15 and becomes the bottleneck somewhere
+in the hundreds, at which point onboarding has to become self-service.
+
+Removing the human is what makes the omitted guardrails compulsory. A quota
+ceiling enforced by the chart is unnecessary while an expert reads every
+file and necessary the moment one does not, and the mechanism already exists
+one layer over, in the ClusterRole allowlist. `cde` needs to stop being a
+free-text self-declaration and start being an attribute of the team carried
+from wherever scope is actually determined. The useful framing is that review
+is a control with a scale ceiling, and schema validation is what replaces it.
+
+**Into the hundreds, three more things break, in order.** The API server is
 configured with the `--oidc-*` flags, which accept exactly one issuer.
 Migrating to `--authentication-config` allows multiple JWT authenticators,
 which is what enables a realm per tenant, or a tenant federating its own

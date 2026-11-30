@@ -125,11 +125,37 @@ spec:
   # An explicit, platform-owned exception. "Tenant workloads cannot talk to
   # each other unless explicitly allowed" means this file, reviewed in a pull
   # request, rather than a tenant granting itself access.
+  #
+  # Half of the path. The sender's namespace must carry the matching
+  # allowEgressToNamespaces entry or nothing crosses, which is why the two
+  # fields exist and why opening a path takes a change to two tenant files.
   podSelector: {}
   policyTypes:
     - Ingress
   ingress:
     - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $ns }}
+{{- end }}
+{{- range $ns := .Values.network.allowEgressToNamespaces }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ printf "allow-to-%s" $ns }}
+  namespace: {{ include "tenant.namespace" $ }}
+  labels:
+    {{- include "tenant.labels" $ | nindent 4 }}
+spec:
+  # The other half. Without this the receiver's allow-from policy is inert,
+  # because the default-deny denies egress and the internet allowance
+  # subtracts every private range, which is where other tenants live.
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ $ns }}
