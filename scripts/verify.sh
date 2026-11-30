@@ -140,7 +140,29 @@ echo
 # cannot accidentally depend on privileges a tenant does not have.
 # ---------------------------------------------------------------------------
 
-PEER="${PEER:-globex}"
+# The other tenant to send packets at.
+#
+# Discovered rather than hardcoded. A hardcoded default is the tenant under
+# test some of the time, and naming the same tenant on both sides does not
+# skip this test, it corrupts it: both server pods resolve to one pod in one
+# namespace, the cross-namespace check then measures a pod reaching itself,
+# and a perfectly healthy platform reports "globex reached globex across
+# namespaces" and exits non-zero. A false alarm on the headline claim is
+# worse than no check at all.
+#
+# Discovery follows the label the tenant chart applies, so onboarding a
+# tenant is enough to make it eligible as a peer and there is no list to keep
+# in step with tenants/.
+if [ -n "${PEER:-}" ]; then
+	[ "$PEER" != "$TENANT" ] \
+		|| die "PEER and the tenant under test are both '$TENANT'. The cross-tenant
+test needs two different tenants, and running it against one would
+report a failure on a healthy platform rather than skipping."
+else
+	PEER=$(kubectl get namespaces -l platform.local/managed-by=platform \
+		-o jsonpath='{range .items[*]}{.metadata.labels.platform\.local/tenant}{"\n"}{end}' \
+		2>/dev/null | grep -vx "$TENANT" | grep -v '^$' | head -1)
+fi
 PEER_NAMESPACE="tenant-$PEER"
 SERVER_POD=verify-server
 CLIENT_POD=verify-client
@@ -203,7 +225,16 @@ test_pod() {
 	EOF
 }
 
-if ! kubectl get namespace "$PEER_NAMESPACE" >/dev/null 2>&1; then
+if [ -z "$PEER" ]; then
+	# Skipped rather than failed: one tenant on the cluster is a legitimate
+	# state, not a broken platform. Said loudly anyway, because this is the
+	# claim the whole design rests on and a quiet skip reads like a pass.
+	echo "Network isolation"
+	echo "  SKIP  '$TENANT' is the only tenant, so there is nothing to be"
+	echo "        isolated from. Cross-tenant enforcement is UNPROVEN until a"
+	echo "        second tenant exists. Onboard one and re-run."
+	echo
+elif ! kubectl get namespace "$PEER_NAMESPACE" >/dev/null 2>&1; then
 	echo "Network isolation"
 	echo "  SKIP  no peer tenant '$PEER' to test against. Onboard one with:"
 	echo "        make onboard TENANT=$PEER"
