@@ -147,7 +147,7 @@ cannot undo. The last is cleanest and takes effect within the five minute
 token lifetime.
 
 Ordinary offboarding is unaffected: delete the tenant file and Argo CD prunes
-everything, in about two minutes, or seconds with `make sync`. A webhook
+everything, in about two minutes, or seconds with `make refresh`. A webhook
 removes that delay in production.
 
 **Rejected: Dex with a GitHub connector.** Lighter and idiomatic, but every

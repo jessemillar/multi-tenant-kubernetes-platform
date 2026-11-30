@@ -11,7 +11,7 @@ CERT_DIR     := .local/certs
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down certs cluster rbac admission cilium keycloak argocd sync kubeconfig onboard offboard status verify watch
+.PHONY: help up down certs cluster rbac admission cilium keycloak argocd refresh kubeconfig onboard offboard status verify watch
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -71,7 +71,18 @@ cilium: ## Install the CNI that actually enforces NetworkPolicy
 argocd: ## Install Argo CD and the tenant ApplicationSet
 	./scripts/install-argocd.sh
 
-sync: ## Make Argo CD re-read the tenant repo now instead of on its next poll
+refresh: ## Re-run the tenant ApplicationSet's generator now instead of on its next poll
+# Named for what it is in Argo CD's own vocabulary. A *sync* applies desired
+# state to live state, and this does not do that. It annotates the
+# ApplicationSet so its git generator re-reads tenants/, which is what notices
+# a file added or removed. The Applications it then generates sync themselves,
+# because their sync policy is automated, which is why the outcome looks like
+# a sync from outside.
+#
+# So this accelerates generator-level change. An edit to an existing tenant's
+# values is owned by that Application's own reconciliation interval instead,
+# which is a different loop and not this one.
+#
 # The git generator polls, so an onboard or offboard takes a couple of minutes
 # to appear. Measured on this cluster: 132 seconds unprompted, under 5 with
 # this annotation.

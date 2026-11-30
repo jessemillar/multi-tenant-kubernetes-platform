@@ -225,7 +225,7 @@ git add tenants/acme.yaml && git commit -m "Onboard acme" && git push
 Argo CD polls, so this takes a couple of minutes. To skip the wait:
 
 ```bash
-make sync
+make refresh
 ```
 
 **4. Confirm.**
@@ -250,7 +250,7 @@ and Pod Security Admission labels at `restricted`.
 ```bash
 make offboard TENANT=acme
 git commit -am "Offboard acme" && git push
-make sync
+make refresh
 ```
 
 `make offboard` deletes the file and nothing else. Argo CD prunes the
