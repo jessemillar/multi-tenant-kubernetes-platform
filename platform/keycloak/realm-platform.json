@@ -31,10 +31,6 @@
     {
       "name": "tenant-globex",
       "path": "/tenant-globex"
-    },
-    {
-      "name": "tenant-akuity",
-      "path": "/tenant-akuity"
     }
   ],
   "clients": [
@@ -92,24 +88,6 @@
     }
   ],
   "users": [
-    {
-      "username": "joe",
-      "email": "joe@akuity.example",
-      "firstName": "Joe",
-      "lastName": "Joseph",
-      "enabled": true,
-      "emailVerified": true,
-      "credentials": [
-        {
-          "type": "password",
-          "value": "Tenant-Demo-2026",
-          "temporary": false
-        }
-      ],
-      "groups": [
-        "/tenant-akuity"
-      ]
-    },
     {
       "username": "mike",
       "email": "mike@compycore.example",

@@ -16,8 +16,9 @@
 #
 # That is deliberate. A suite depending on an interactive login would hang in
 # CI, hang mid-demo, and hang any time nobody had logged in within the token
-# lifetime, which this platform deliberately keeps at fifteen minutes to
-# satisfy PCI DSS 8.2.8. Authentication is covered separately: `make status`
+# lifetime, which this platform deliberately keeps at five minutes, inside the
+# fifteen minute session idle timeout PCI DSS 8.2.8 asks for. Authentication
+# is covered separately: `make status`
 # asserts the API server can reach the issuer, and the demo performs a real
 # browser login. The identity strings below are exactly the ones a real token
 # was observed to produce.
