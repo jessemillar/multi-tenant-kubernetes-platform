@@ -42,6 +42,13 @@ section "argo cd applications" kubectl -n argocd get applications
 
 # Created by the tenant chart, which Argo CD renders, so these always appear
 # after the Applications above and never before.
-section "tenant namespaces" kubectl get ns -l platform.local/managed-by=platform
+#
+# The CDE column is the tenant's own `cde` flag, which decides whether the
+# NetworkPolicy grants internet egress. It is not a statement about where the
+# tenant's pods run, and in particular it does not pair with the ZONE column
+# on the nodes above: nothing schedules a CDE tenant onto the CDE worker yet.
+# docs/design.md records that gap.
+section "tenant namespaces" kubectl get ns \
+	-l platform.local/managed-by=platform -L platform.local/cde
 
 section "pods" kubectl get pods -A
