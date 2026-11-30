@@ -86,6 +86,10 @@ echo
 echo "Permitted inside their own namespace"
 can_i yes "list pods"                      list   pods            -n "$NAMESPACE"
 can_i yes "create deployments"             create deployments     -n "$NAMESPACE"
+# The scale subresource is a separate grant, and it was missing until it was
+# tested for. `kubectl scale` writes here rather than to the Deployment, so a
+# tenant could edit `replicas` by hand and not scale their own workload.
+can_i yes "scale their own deployments"    update deployments     -n "$NAMESPACE" --subresource=scale
 can_i yes "manage their own secrets"       create secrets         -n "$NAMESPACE"
 can_i yes "read their own networkpolicies" get    networkpolicies -n "$NAMESPACE"
 can_i yes "read their own quota"           get    resourcequotas  -n "$NAMESPACE"

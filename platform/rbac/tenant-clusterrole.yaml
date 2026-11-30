@@ -43,6 +43,24 @@ rules:
       - daemonsets
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
+  # The scale subresource, which is a separate endpoint and therefore a
+  # separate grant. `kubectl scale` writes here rather than to the object, so
+  # without this a tenant cannot scale their own Deployment while remaining
+  # perfectly able to edit `replicas` by hand, which `update` above permits.
+  # The restriction blocked the ergonomic path to a capability already held
+  # and prevented nothing.
+  #
+  # It adds no reach: scale touches only spec.replicas, never the pod
+  # template, and every pod it creates still faces the quota, the LimitRange,
+  # Pod Security Admission and the CDE node pinning.
+  #
+  # replicasets/scale is deliberately omitted. A ReplicaSet owned by a
+  # Deployment is immediately rescaled by its controller, so granting it would
+  # be convention rather than capability.
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale", "statefulsets/scale"]
+    verbs: ["get", "update", "patch"]
+
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

@@ -13,6 +13,11 @@ spec:
     limits.memory: {{ .Values.quota.limitsMemory | quote }}
     pods: {{ .Values.quota.pods | quote }}
     persistentvolumeclaims: {{ .Values.quota.persistentVolumeClaims | quote }}
+
+    # The count above bounds how many volumes, this bounds how much disk.
+    # Without it a tenant holding ten PVCs can claim any size it likes, and
+    # the quota covers CPU and memory while leaving storage unbounded.
+    requests.storage: {{ .Values.quota.storage | quote }}
     services: {{ .Values.quota.services | quote }}
     secrets: {{ .Values.quota.secrets | quote }}
     configmaps: {{ .Values.quota.configMaps | quote }}

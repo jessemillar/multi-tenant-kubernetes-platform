@@ -65,6 +65,19 @@ quota:
   limitsMemory: 8Gi
   pods: "20"
   persistentVolumeClaims: "10"
+
+  # Total storage this tenant may claim across all its PVCs.
+  #
+  # Capping the count alone is not a cap. Ten PVCs with no size limit is ten
+  # volumes of any size a tenant likes, so "one tenant cannot starve the
+  # others" would have held for CPU and memory and not for disk. Twenty GiB
+  # over ten claims is about 2Gi each on average, which bounds a laptop
+  # without being a ceiling nobody can reach.
+  #
+  # The per-class form, <class>.storageclass.storage.k8s.io/requests.storage,
+  # is the one to use where classes differ in cost. There is one provisioner
+  # here, so a single total is the honest equivalent.
+  storage: 20Gi
   services: "20"
   secrets: "40"
   configMaps: "40"
