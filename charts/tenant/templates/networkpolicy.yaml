@@ -76,7 +76,19 @@ spec:
     - to:
         - podSelector: {}
 {{- end }}
-{{- if .Values.network.allowInternetEgress }}
+{{- /*
+A cardholder data tenant never renders this, whatever its tenant file asks
+for. The allowance below is the entire public internet, and PCI DSS 1.3.2
+expects outbound traffic from the CDE to be restricted to justified
+destinations. A justified destination is a named CIDR, which is not this
+flag, so the honest answer for a CDE tenant is no policy at all until there
+is a real destination to name.
+
+Derived from `cde` rather than left to the tenant file, because an egress
+hole out of the CDE is a scope boundary and a boundary that depends on every
+tenant remembering to set a second field is not one.
+*/ -}}
+{{- if and .Values.network.allowInternetEgress (not .Values.cde) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

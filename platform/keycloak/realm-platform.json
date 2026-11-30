@@ -94,7 +94,7 @@
   "users": [
     {
       "username": "joe",
-      "email": "mike@akuity.example",
+      "email": "joe@akuity.example",
       "firstName": "Joe",
       "lastName": "Joseph",
       "enabled": true,

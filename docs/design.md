@@ -341,7 +341,7 @@ Implemented at the platform layer:
 | Password strength, 12 characters, mixed | 8.3.6 | Realm `passwordPolicy` |
 | Lockout after 10 attempts, 30 minutes | 8.3.4 | Realm brute force protection |
 | Default-deny network segmentation | 1.2.1, 1.3 | Cilium NetworkPolicy, tested |
-| No unrestricted egress from the CDE | 1.3.2 | `allowInternetEgress: false` |
+| No unrestricted egress from the CDE | 1.3.2 | `cde: true` withholds the egress policy |
 | Segmentation testing after every change | 11.4.5 | `make verify` sends real packets, every run |
 | CDE scope reduction | Scope definition | Reserved node pool, labelled and tainted; nodeSelector and toleration injected by `MutatingAdmissionPolicy`, proven by `make verify` |
 | Container hardening | 2.2 | Pod Security Admission `restricted` |

@@ -98,8 +98,13 @@ network:
   # without it a tenant's own frontend cannot reach its own backend.
   allowSameNamespace: true
 
-  # Allow egress to the public internet. Off for cardholder data tenants,
-  # where unrestricted outbound is how data leaves.
+  # Allow egress to the public internet.
+  #
+  # Ignored when `cde` is true, and a tenant file cannot switch it back on.
+  # Unrestricted outbound is how card data leaves, and this allowance is the
+  # whole internet rather than a particular destination. A CDE tenant with a
+  # real external dependency, a payment processor say, needs that endpoint
+  # named, which is a new field and a reviewed change rather than this one.
   allowInternetEgress: true
 
   # Subtracted from the internet egress allowance above. These are the
