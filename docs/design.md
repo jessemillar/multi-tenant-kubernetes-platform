@@ -55,6 +55,47 @@ data sits inside the CDE, dragging the whole platform into quarterly scanning
 and annual penetration testing. Pinning keeps that scope to a known, small
 set of machines. It is a cost argument as much as a security one.
 
+Three declarations make it true and they do different jobs. The reserved
+nodes carry a label, which pins CDE workloads on. They carry a matching taint,
+which keeps everything else off, and that is the half scope actually depends
+on, because a neighbour on the node would itself be in the CDE. Neither
+reaches a tenant's pod spec, so a `MutatingAdmissionPolicy` attaches the
+nodeSelector and toleration at admission time, bound to the namespace label
+the tenant chart renders from the tenant file's `cde` flag. One line of YAML
+in `tenants/<name>.yaml` is what moves a tenant onto the reserved pool.
+
+Asking tenants to set the nodeSelector themselves was never an option. It
+would make a PCI scope boundary depend on every tenant remembering to opt in.
+
+The policy replaces the pod's `nodeSelector` rather than merging into it.
+Selector terms are ANDed, so merging would let a tenant add
+`kubernetes.io/hostname` and strand its own pod unschedulable. Replacing means
+a tenant can neither escape the pinning nor break it. `make verify` asserts
+both directions, including a pod that names another node explicitly and lands
+on the reserved pool anyway.
+
+**Rejected: Kyverno or a mutating webhook.** `MutatingAdmissionPolicy` is GA
+on the pinned Kubernetes version and its admission plugin is enabled by
+default, so this is a declaration rather than a deployment. A webhook would
+have been a controller to run, certificates to rotate, and a new failure mode
+in front of every pod creation in the cluster.
+
+**Rejected: the `PodNodeSelector` admission plugin.** It injects a
+nodeSelector from a namespace annotation with no CEL to write, which is
+genuinely simpler. Rejected because it only does that half: the toleration
+needs `PodTolerationRestriction` as well, so it becomes two API server flags
+and two annotations rather than one object. Enabling an API server flag on
+kind also means the control lives in kubeadm config, where it cannot be shown
+in `kubectl get`, and the annotations both plugins read are still named
+`scheduler.alpha.kubernetes.io/...`.
+
+**Rejected: an ApplyConfiguration mutation.** The obvious way to express the
+same patch, and wrong here. `spec.tolerations` is an atomic list, so applying
+one replaces the whole list, and the `DefaultTolerationSeconds` plugin has
+already added the not-ready and unreachable tolerations by the time this runs.
+It would have silently deleted the five minute eviction grace from exactly the
+workloads least able to afford losing it. A JSONPatch appends instead.
+
 **Rejected: cluster per tenant.** Correct at thousands, and the strongest
 isolation available. At 15 it multiplies control planes, upgrades, and
 certificate rotations fifteenfold, for isolation that node pinning already
@@ -166,6 +207,12 @@ NetworkPolicy edits by RBAC omission, resource limits by LimitRange, and
 cross-namespace secret references by Kubernetes, which has no field for them.
 A second mechanism duplicating the first is not defence in depth, it is
 another component to patch and defend to an auditor.
+
+The one thing that genuinely needed admission-time *mutation*, pinning CDE
+workloads to their node pool, is handled by `MutatingAdmissionPolicy`, which
+the API server already ships and already enables. So the requirement that
+would most plausibly have justified a policy engine turned out not to need
+one either.
 
 **The tenant file is itself an attack surface.** It is Helm values, so an
 unvalidated `clusterRole:` field would let a merged file bind `cluster-admin`
@@ -296,7 +343,7 @@ Implemented at the platform layer:
 | Default-deny network segmentation | 1.2.1, 1.3 | Cilium NetworkPolicy, tested |
 | No unrestricted egress from the CDE | 1.3.2 | `allowInternetEgress: false` |
 | Segmentation testing after every change | 11.4.5 | `make verify` sends real packets, every run |
-| CDE scope reduction | Scope definition | Reserved node pool; tainted in production, labelled only locally |
+| CDE scope reduction | Scope definition | Reserved node pool, labelled and tainted; nodeSelector and toleration injected by `MutatingAdmissionPolicy`, proven by `make verify` |
 | Container hardening | 2.2 | Pod Security Admission `restricted` |
 | Secrets encrypted at rest | 3.5.1 | KMS envelope encryption (production) |
 | Audit logging, 12 month retention | 10.2, 10.5.1 | EKS control plane logs (production) |
@@ -345,16 +392,11 @@ hard: Kubernetes creates that object itself, so a chart declaring it collides
 with a resource it does not own. Setting it where it belongs, on the pod
 spec, is not the platform's to write.
 
-Which makes this the same gap as CDE node pinning, not a separate one. Both
-need the platform to modify a tenant's pod at admission time, and both are
-open for the same reason: no mutating admission controller is installed,
-because every *validating* policy one would have carried is already enforced
-by quota, RBAC and the LimitRange. The first genuine requirement for mutation
-is what would justify adding one, and these two are it.
-
-*CDE node pinning is not enforced locally.* The taint exists in the OpenTofu
-module; kind only applies the label. Closing it needs admission-time mutation
-to attach the toleration and nodeSelector to CDE tenants' pods.
+This was the same gap as CDE node pinning: both need the platform to modify a
+tenant's pod at admission time. Pinning closed that half, and the mechanism it
+used is general, so what remains here is a second mutation in
+`platform/admission/` rather than a question of mechanism. It is listed as a
+gap because it has not been written, not because anything blocks it.
 
 *One undifferentiated tenant role.* 7.2.1 expects access needs defined per
 role. One role is defensible at 3 tenants and is not at 50. A read-only tier

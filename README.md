@@ -141,7 +141,7 @@ Then confirm it came up correctly:
 
 ```bash
 make status      # 9 assertions about the platform itself
-make verify      # 20 assertions that tenant isolation actually holds
+make verify      # 24 assertions that tenant isolation actually holds
 ```
 
 Both exit non-zero on failure, so they work as gates and not just as

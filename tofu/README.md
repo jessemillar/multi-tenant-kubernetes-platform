@@ -45,7 +45,7 @@ or a named PCI DSS control. Nothing is here because it is conventional.
 | `aws_eks_identity_provider_config` | The brief's authentication requirement. The managed-control-plane equivalent of the `--oidc-*` flags, since EKS accepts no API server flags |
 | `aws_iam_role.node` + 3 attachments | The minimum a managed node group needs: join the cluster, get pod networking, pull images |
 | `aws_eks_node_group.general` | Workloads that do not touch cardholder data |
-| `aws_eks_node_group.cde` | Cardholder data workloads, tainted and labelled. The one thing the local cluster cannot do |
+| `aws_eks_node_group.cde` | Cardholder data workloads, tainted and labelled. Scales 2 to 4, where the local cluster has one such worker |
 
 ## Where this differs from the local cluster, on purpose
 
@@ -65,13 +65,18 @@ certificate is a production requirement rather than a nicety.
 upstream on AWS's schedule. Matching them would be cosmetic next to the flag
 divergence above, and would mean chasing AWS's release calendar for nothing.
 
-**The CDE node pool is enforced here and only described locally.** kind labels
-a worker `platform.local/zone: cde` and nothing stops another pod landing on
-it. Here the same key is a taint as well, and a taint is enforced by the
-scheduler. The taint keeps everything else off, the label pins CDE workloads
-on, and both are needed: a taint alone lets CDE pods drift elsewhere, a label
-alone reserves nothing. The admission-time mutation that attaches the
-toleration and nodeSelector is described in `docs/design.md`, not built.
+**The CDE node pool works the same way in both, which it did not always.**
+Worth stating because it was the largest local-versus-production divergence in
+this repo, and it is now only a difference of scale. Both label the reserved
+nodes `platform.local/zone: cde` and taint the same key, the taint keeping
+everything else off while the label pins CDE workloads on. Both need
+`platform/admission/cde-node-pinning.yaml`, which is cluster-scoped and
+applies unchanged here, to attach the matching nodeSelector and toleration to
+a tenant's pods.
+
+The real difference is the pool size. One worker locally, a managed node group
+scaling 2 to 4 here, so production survives losing a CDE node and the local
+cluster does not.
 
 ## What this module deliberately does not do
 

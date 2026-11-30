@@ -36,8 +36,8 @@ output "private_subnet_ids" {
 
 # Emitted as a pair so whatever schedules cardholder data workloads reads the
 # key and value from here rather than restating `platform.local/zone: cde` a
-# fourth time. The admission-time mutation described in docs/design.md is the
-# intended consumer.
+# fourth time. The consumer is platform/admission/cde-node-pinning.yaml, which
+# injects this selector into CDE tenants' pods.
 output "cde_node_selector" {
   description = "Label identifying nodes reserved for the cardholder data environment."
   value       = { (var.cde_node_label_key) = var.cde_node_label_value }

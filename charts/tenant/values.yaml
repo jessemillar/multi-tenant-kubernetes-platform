@@ -15,6 +15,13 @@ name: ""
 # because the kubelet and container runtime run as root outside any container
 # and can read every pod on the node. Keeping the CDE to a known set of nodes
 # is what keeps quarterly scanning and penetration testing bounded.
+#
+# The mechanism is indirect, and deliberately so. This flag renders the
+# `platform.local/cde` label onto the namespace, and
+# platform/admission/cde-node-pinning.yaml binds to that label to inject the
+# nodeSelector and toleration. So the chart states a fact about the tenant and
+# the platform decides what follows from it, rather than the chart writing
+# scheduling constraints a tenant could then edit.
 cde: false
 
 # Who gets what, inside this tenant's namespace only.

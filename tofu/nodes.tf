@@ -49,23 +49,25 @@ resource "aws_eks_node_group" "general" {
 
 # The cardholder data environment.
 #
-# This is the resource that does the work the local cluster only gestures at.
-# kind labels a worker `platform.local/zone: cde` and nothing enforces it, so
-# any pod can land there. Here the same key is a taint as well as a label,
-# and a taint is enforced by the scheduler rather than by convention.
+# The same arrangement the kind cluster uses, at a size that survives losing a
+# node. platform/kind/cluster.yaml labels and taints one worker with this same
+# key and carries the matching comment.
 #
-# The pairing matters and is easy to get half right:
+# Three pieces, and it is easy to get half right:
 #
 #   the taint keeps everything else OFF these nodes, because a pod without a
 #   matching toleration cannot be scheduled here
 #
 #   the label lets CDE workloads be pinned ON, via a nodeSelector
 #
+#   platform/admission/cde-node-pinning.yaml attaches that nodeSelector and
+#   toleration to a CDE tenant's pods at admission time, because a tenant's
+#   pod spec is not the platform's to write
+#
 # A taint alone would reserve the nodes and let CDE pods drift elsewhere. A
-# label alone is what the local cluster has, which reserves nothing. Both are
-# needed, and the admission-time mutation that attaches the toleration and
-# nodeSelector to a CDE tenant's pods is the missing third piece, described
-# in docs/design.md rather than built.
+# label alone reserves nothing. The first two without the third reserve the
+# pool and then shut the intended workloads out of it, which fails closed and
+# visibly, unlike the other two halves.
 #
 # The point of all this is scope reduction. The kubelet and container runtime
 # run as root outside any container and can read every pod on their node, so

@@ -101,8 +101,9 @@ variable "oidc_groups_prefix" {
 # key is the dimension and the value is which zone, so a second reserved pool
 # later is a new value rather than a new key.
 #
-# The taint is the part the local cluster does not have. There the label only
-# records intent, and nothing stops a non-CDE pod landing on that node.
+# Used as both a label and a taint, on the same key and value, exactly as the
+# kind worker is. platform/admission/cde-node-pinning.yaml is what turns the
+# pair into placement by injecting a matching nodeSelector and toleration.
 variable "cde_node_label_key" {
   description = "Label and taint key marking nodes reserved for the cardholder data environment."
   type        = string
