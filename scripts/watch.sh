@@ -50,4 +50,8 @@ section "argo cd applications" kubectl -n argocd get applications
 section "tenant namespaces" kubectl get ns \
 	-l platform.local/managed-by=platform -L platform.local/cde
 
-section "pods" kubectl get pods -A
+# Wide for the NODE column, which is what makes the CDE pinning visible as it
+# happens: a tenant marked cde above has every pod on the worker marked cde.
+# Last on purpose, because wide output wraps on a narrow terminal and this is
+# the section that can afford to.
+section "pods" kubectl get pods -A -o wide
