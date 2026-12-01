@@ -364,7 +364,9 @@ Migrating to `--authentication-config` allows multiple JWT authenticators,
 which is what enables a realm per tenant, or a tenant federating its own
 corporate identity provider. Before that, a single Keycloak realm holding one
 group per tenant becomes an administrative bottleneck. And a single Argo CD
-instance reconciling every tenant needs sharding.
+instance reconciling every tenant runs out of room, repo-server first, since
+it clones, renders and diffs, and every tenant Application here is
+multi-source.
 
 **At 5,000, namespace-per-tenant on one cluster is the wrong shape.** Not
 because namespaces run out, but because one API server and one etcd become a
@@ -374,6 +376,11 @@ move is a cell architecture: many clusters of a few hundred tenants each,
 with placement as a platform concern and the tenant file unchanged. The unit
 of onboarding stays a reviewed file, which is why that choice matters more
 than it appears at three tenants.
+
+This is also the Argo CD fix rather than a second one, because its controller
+shards by cluster: replicas do nothing while there is one cluster to own, and
+cells are what make sharding engage. Polling is unaffected either way and
+wants webhooks regardless.
 
 PCI pushes the same way independently. At scale the cardholder data
 environment becomes its own cluster rather than a node pool, shrinking audit
