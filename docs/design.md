@@ -98,15 +98,16 @@ minus the RFC 1918 ranges.
 
 ## Onboarding and offboarding
 
-**A tenant is a file: `tenants/<name>.yaml`**, expanding into a namespace,
-quota, LimitRange, RBAC bindings, default-deny policies, and Pod Security
-Admission at `restricted`. A tenant accepting every default is one line. An
-Argo CD ApplicationSet with a git generator over `tenants/` turns each file
-into an Application, so the commit onboards and deleting the file offboards,
-while `make onboard` and `make offboard` touch nothing in the cluster. The git
-history is then the change-control record 6.5.1 expects, and one shared
-AppProject bounds every tenant Application to `tenant-*` namespaces and to
-this repository.
+**A tenant is a file: `tenants/<name>.yaml`.**
+
+It expands into a namespace, quota, LimitRange, RBAC bindings, default-deny
+policies, and Pod Security Admission at `restricted`. A tenant accepting every
+default is one line. An Argo CD ApplicationSet with a git generator over
+`tenants/` turns each file into an Application, so the commit onboards and
+deleting the file offboards, while `make onboard` and `make offboard` touch
+nothing in the cluster. The git history is then the change-control record
+6.5.1 expects, and one shared AppProject bounds every tenant Application to
+`tenant-*` namespaces and to this repository.
 
 Tenant files are approved by the platform team, so review is a control:
 `.github/CODEOWNERS` plus branch protection. Review is trusted only with what fails loudly.
@@ -197,7 +198,7 @@ node pool reserved by taint exactly as the CDE pool is. The mechanism already
 exists in this design.
 
 **Internal-only services.** Never a public ingress. An internal load balancer
-in the private subnets, which the OpenTofu module already tags for with
+in the private subnets, which the OpenTofu module already tags
 `kubernetes.io/role/internal-elb`, plus split-horizon DNS so the name resolves
 only inside the VPC, reached over VPN or Direct Connect. The EKS control plane
 is already configured this way, with `endpoint_public_access = false`.
