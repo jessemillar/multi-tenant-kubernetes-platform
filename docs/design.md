@@ -151,37 +151,38 @@ rather than a node pool.
 
 ## Compliance
 
-Every PCI DSS requirement is inherited from the cloud provider and evidenced
-by their Attestation of Compliance, provided by the platform and inherited in
-turn by every tenant, or owned by the tenant because it concerns what their
-application does with a card number. Requirement 9 is physical access, 12 is
+Every PCI DSS requirement lands in one of three places: inherited from the
+cloud provider and evidenced by their Attestation of Compliance, provided by
+the platform and inherited by every tenant, or owned by the tenant because it
+concerns what their application does with a card number. Requirement 9 is physical access, 12 is
 organizational policy, and most of 3 and 4 depend on what an application
 stores and transmits. What follows is the middle bucket.
-[`pci-reference.md`](pci-reference.md) maps the full standard and cites its
-source.
 
 | Control | Requirement | Where |
 | --- | --- | --- |
+| CDE scope reduction                                       | Scope definition | Reserved node pool, labelled and tainted, pinning injected at admission |
 | No shared or static credentials, unique per-user identity | 8.2.1            | OIDC login, kubeconfig holds no secret                                  |
 | 15 minute idle re-authentication                          | 8.2.8            | Keycloak session settings                                               |
-| Access by role, administered in the IdP                   | 7.2.1            | Group-bound RBAC                                                        |
 | Password strength and account lockout                     | 8.3.4, 8.3.6     | Realm `passwordPolicy` and brute force protection                       |
+| Access by role, administered in the IdP                   | 7.2.1            | Group-bound RBAC                                                        |
 | Default-deny network segmentation                         | 1.2.1, 1.3       | Cilium NetworkPolicy, tested                                            |
 | No unrestricted egress from the CDE                       | 1.3.2            | `cde: true` withholds the egress policy                                 |
-| Segmentation testing after every change                   | 11.4.5           | `make verify` sends real packets, every run                             |
-| CDE scope reduction                                       | Scope definition | Reserved node pool, labelled and tainted, pinning injected at admission |
+| Segmentation testing, run on demand                       | 11.4.5           | `make verify` sends real packets between tenants                        |
 | Container hardening                                       | 2.2              | Pod Security Admission `restricted`                                     |
+| Change control through reviewed history                   | 6.5.1            | Tenant files reconciled from git by Argo CD                             |
 | Secrets encrypted at rest                                 | 3.5.1            | KMS envelope encryption (production)                                    |
 | Audit logging, 12 month retention                         | 10.2, 10.5.1     | EKS control plane logs (production)                                     |
-| Change control through reviewed history                   | 6.5.1            | Tenant files reconciled from git by Argo CD                             |
 
-**The four gaps I would close first.** The rest, with citations, are in
+**The five gaps I would close first.** The rest, with citations, are in
 [`pci-reference.md`](pci-reference.md).
 
 - _MFA is not enabled_ (8.4.2), a realm required action in Keycloak, left off
   because enrolling TOTP during a live demo shows nothing architectural.
 - _No log aggregation or alerting_ (10.3, 10.4). Audit logs are enabled in
   production, but nothing ships or alerts on them.
+- _No CI._ `.github/` holds only `CODEOWNERS`, so nothing runs `make verify`
+  when a segmentation control changes (11.4.5), and image scanning has nowhere
+  to live.
 - _Ingress hostnames are unrestricted._ Nothing stops a tenant claiming
   another's hostname. No ingress controller is installed, so the exposure is
   latent, but this is the one hole in the isolation story. Gateway API, where
