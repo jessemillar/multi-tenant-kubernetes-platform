@@ -65,9 +65,10 @@ resource "aws_eks_node_group" "general" {
 #   pod spec is not the platform's to write
 #
 # A taint alone would reserve the nodes and let CDE pods drift elsewhere. A
-# label alone reserves nothing. The first two without the third reserve the
-# pool and then shut the intended workloads out of it, which fails closed and
-# visibly, unlike the other two halves.
+# label alone reserves nothing. The first two without the third look the most
+# correct and are not: nothing adds the nodeSelector, so CDE pods land on the
+# general group while the reserved machines idle behind their taint. All
+# three fail open and quietly, with the pool still reading as reserved.
 #
 # The point of all this is scope reduction. The kubelet and container runtime
 # run as root outside any container and can read every pod on their node, so
