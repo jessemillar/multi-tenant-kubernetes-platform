@@ -174,30 +174,19 @@ source.
 | Audit logging, 12 month retention                         | 10.2, 10.5.1     | EKS control plane logs (production)                                     |
 | Change control through reviewed history                   | 6.5.1            | Tenant files reconciled from git by Argo CD                             |
 
-**Gaps, in roughly the order I would close them.**
+**The four gaps I would close first.** The rest, with citations, are in
+[`pci-reference.md`](pci-reference.md).
 
 - _MFA is not enabled_ (8.4.2), a realm required action in Keycloak, left off
   because enrolling TOTP during a live demo shows nothing architectural.
 - _No log aggregation or alerting_ (10.3, 10.4). Audit logs are enabled in
   production, but nothing ships or alerts on them.
-- _No image scanning or runtime threat detection_ (6.3.2, 11.3.1, 11.5.1).
-  Trivy in CI and Falco in-cluster, omitted as a scope decision.
 - _Ingress hostnames are unrestricted._ Nothing stops a tenant claiming
   another's hostname. No ingress controller is installed, so the exposure is
   latent, but this is the one hole in the isolation story. Gateway API, where
   the platform owns the `Gateway`, is the answer.
-- _No break-glass role_, the other half of denying exec and port-forward, and
-  a request workflow rather than a manifest.
-- _The Keycloak admin account is `admin/admin`_ (2.2.2), reachable only from
-  the host.
-- _ServiceAccount tokens are automounted_, closed by the same admission-time
-  mutation CDE pinning already uses.
-- _One undifferentiated tenant role_ (7.2.1), defensible at 3 tenants and not
-  at 50. The chart already accepts a list of tiers.
 - _Pod Security Admission does not fail closed._ A namespace created without
   the enforce labels gets no enforcement, silently.
-- _Keycloak runs in development mode_ against in-memory H2. Production runs
-  `start --optimized` against PostgreSQL.
 
 ## Optional extras
 
