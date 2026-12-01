@@ -21,34 +21,34 @@ reads every pod on its node, so an auditor scopes everything sharing a node
 with cardholder data into the CDE. CDE nodes therefore carry a label that
 draws those workloads and a taint that keeps everything else off. Neither
 belongs in a tenant's pod spec, so a `MutatingAdmissionPolicy` injects the
-nodeSelector and toleration at admission, keyed off the namespace label the
-chart renders from the tenant file's `cde` flag. Leaving it to tenants would
-make a scope boundary depend on opt-in. `make verify` proves both directions.
+nodeSelector and toleration at admission. `cde: true` in the tenant file
+becomes a namespace label, and the policy binds to that. Leaving it to
+tenants would make a scope boundary depend on opt-in. `make verify` proves
+pods land on the pool and everything else stays off.
 
 **Rejected: Kyverno or a mutating webhook.** `MutatingAdmissionPolicy` is GA
 and enabled by default, so pinning is a declaration rather than a controller
 to run and certificates to rotate.
 
-**Rejected: cluster per tenant.** Correct at thousands. At 15 it multiplies
-control planes, upgrades, and certificate rotations fifteenfold, for isolation
-pinning already provides.
+**Rejected: cluster per tenant.** At 15 it multiplies control planes,
+upgrades, and certificate rotations fifteenfold, buying control-plane
+isolation where PCI asks for scope reduction, which pinning already provides.
 
 ## Authentication
 
 **Self-hosted Keycloak, realm imported from a committed JSON file, kubectl
 authenticating through the `oidc-login` plugin.**
 
-No static credential exists anywhere. The kubeconfig holds the cluster
-address, two CA certificates, and an instruction to log in interactively, so it
-can be emailed or committed: no distribution channel, no rotation, no
-inventory of who holds which token, no recall when someone leaves (8.2.1).
-Sessions idle out at 15 minutes (8.2.8) while tokens live five minutes and
-refresh silently.
+No static credential exists. The kubeconfig holds the cluster address, two CA
+certificates, and an instruction to log in interactively, so it can be emailed
+or committed: nothing to distribute, rotate, inventory, or recall when someone
+leaves (8.2.1). Sessions idle out at 15 minutes (8.2.8) while tokens live 5
+minutes and refresh silently.
 
 The API server verifies tokens offline, so revocation lags. Removing a group
-takes effect when the token expires, under five minutes. Deleting a
-RoleBinding applies at once, but Argo CD self-heal restores it within
-seconds, so the identity provider is the only durable place to cut access.
+takes effect when the token expires. Deleting a RoleBinding applies
+immediately, but Argo CD self-heal restores it within seconds, so the identity
+provider is the only durable place to cut access.
 
 **Rejected: Dex with a GitHub connector**, because every reviewer would have
 to register their own OAuth application, breaking reproducibility.
@@ -64,24 +64,24 @@ with a group as the subject rather than a user.**
 
 A RoleBinding rather than a ClusterRoleBinding confines the role to one
 namespace, and no person is named in cluster state, so the audit trail lives
-in the identity provider. RBAC is additive with no deny rule.
-cluster-scoped resources are unreachable by
-construction, since a RoleBinding cannot grant them at all. Withheld inside
-the namespace are write on NetworkPolicies, quota, LimitRanges, Roles,
-RoleBindings and ServiceAccounts, plus `pods/exec`, `pods/attach` and
-`pods/portforward`, because a shell in a running pod bypasses every admission
-policy applied at creation and a forwarded database port reaches the same data
-by another route. RBAC alone is insufficient, though: it decides whether a
-tenant may create a Service, not whether that Service may be a LoadBalancer.
-ResourceQuota caps `services.nodeports` and `services.loadbalancers` at zero
+in the identity provider. RBAC is additive with no deny rule, so
+cluster-scoped resources are unreachable by construction, since a RoleBinding
+cannot grant them at all. Withheld inside the namespace are write on
+NetworkPolicies, quota, LimitRanges, Roles, RoleBindings and ServiceAccounts,
+plus `pods/exec`, `pods/attach` and `pods/portforward`, because a shell in a
+running pod bypasses every admission policy applied at creation and a
+forwarded database port reaches the same data by another route. RBAC decides
+whether a tenant may create a Service, not whether that Service may be a
+LoadBalancer. ResourceQuota caps `services.nodeports` and
+`services.loadbalancers` at zero
 and makes resource requests mandatory, with a LimitRange supplying defaults so
 a first deployment is not rejected by a rule nobody can see.
 
 **Rejected: Kyverno or an admission policy engine.** Every policy it would
 carry is already enforced: NodePort and LoadBalancer by quota, NetworkPolicy
 edits by RBAC omission, limits by LimitRange, and cross-namespace secret
-references by Kubernetes, which has no field for them. A second mechanism
-duplicating the first is another component to patch and defend to an auditor.
+references by Kubernetes, which has no field for them. Duplicating it is one
+more component to patch and defend to an auditor.
 
 ## Network isolation
 
@@ -129,17 +129,17 @@ since the quotas are set against one laptop.
 The first thing to give way is the reviewer, not the software. Onboarding
 leans on an engineer who knows what a sensible quota looks like and whether a
 team really handles cardholder data, which becomes the bottleneck somewhere in
-the hundreds.
-
-Implementing a quota ceiling enforced by the chart and assigning `cde` based on an
-attribute of the team rather than self-declared would help remove the human reviewer from the onboarding loop.
+the hundreds. Implementing a quota ceiling enforced by the chart and assigning 
+`cde` based on an attribute of the team rather than self-declared would help 
+remove the human reviewer from the onboarding loop.
 
 Into the hundreds, three things break. The `--oidc-*` flags accept exactly
 one issuer, so `--authentication-config` and multiple JWT authenticators are
 what allow a realm per tenant, or a tenant federating its own corporate
 identity provider. Before that, one realm holding a group per tenant becomes
-an administrative bottleneck. And one Argo CD runs out of room, repo-server
-first, since it clones, renders, and diffs every multi-source Application.
+an administrative bottleneck. And one Argo CD instance runs out of room,
+starting with repo-server, which clones, renders, and diffs every multi-source
+Application.
 
 At 5,000, namespace-per-tenant on one cluster is the wrong shape, because
 one API server and one etcd are a shared failure domain for 5,000 unrelated
