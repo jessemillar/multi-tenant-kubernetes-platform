@@ -276,4 +276,3 @@ Two things it deliberately leaves alone:
   by resource, and what it deliberately leaves out.
 - [`docs/pci-reference.md`](docs/pci-reference.md) maps PCI DSS against this
   platform and says which requirements are not a platform's to answer.
-- [`docs/demo.md`](docs/demo.md) is a walkthrough of the whole thing.
