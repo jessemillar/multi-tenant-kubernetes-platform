@@ -105,11 +105,15 @@ when it is not met.
 
 ## Shell script conventions
 
-- `set -euo pipefail`, except `health-check.sh` and `verify.sh`, which use
-  `set -uo pipefail`. Both are check harnesses where a non-zero exit is an
-  expected result, so `-e` would abort on the first intentional denial
+- `set -euo pipefail`, with three exceptions that all use `set -uo pipefail`.
+  `health-check.sh` and `verify.sh` are check harnesses where a non-zero exit
+  is an expected result, so `-e` would abort on the first intentional denial.
+  `watch.sh` is a different case: every section of it is expected to fail at
+  some point during a normal bring-up, and a watch pane that exits on the
+  first error is useless exactly when it is most wanted
 - Source `scripts/common.sh` for `REPO_ROOT`, `CERT_DIR`, `CLUSTER`, `ISSUER`,
-  and everything in `config.env`
+  and everything in `config.env`. `watch.sh` is the exception, because it
+  shells out to `kubectl` and uses none of them
 - Errors and usage go to stderr, `die` for anything fatal
 - Scripts are idempotent and safe to re-run
 - `common.sh` is sourced, not executed, so it is deliberately not executable
