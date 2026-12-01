@@ -31,6 +31,10 @@
     {
       "name": "tenant-globex",
       "path": "/tenant-globex"
+    },
+    {
+      "name": "tenant-smoke",
+      "path": "/tenant-smoke"
     }
   ],
   "clients": [
@@ -140,6 +144,24 @@
       ],
       "groups": [
         "/platform-admins"
+      ]
+    },
+    {
+      "username": "sam",
+      "email": "sam@smoke.example",
+      "firstName": "Sam",
+      "lastName": "Smoketest",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Tenant-Demo-2026",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/tenant-smoke"
       ]
     }
   ]

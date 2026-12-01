@@ -1,0 +1,5 @@
+# Tenant: smoke
+#
+# Onboarding is this file existing. Offboarding is deleting it.
+
+name: smoke
