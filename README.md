@@ -127,9 +127,10 @@ make up
 
 About five minutes. In order, it generates a local CA and Keycloak server
 certificate, creates the kind cluster, applies the shared ClusterRoles,
-installs Cilium, deploys Keycloak, and installs Argo CD with the tenant
-ApplicationSet. The order is not incidental and `make help` lists every
-target if you want to run them individually.
+applies the admission policy that pins cardholder data workloads to the
+reserved nodes, installs Cilium, deploys Keycloak, and installs Argo CD with
+the tenant ApplicationSet. The order is not incidental and `make help` lists
+every target if you want to run them individually.
 
 To watch it happen, in a second pane:
 
