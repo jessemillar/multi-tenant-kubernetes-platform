@@ -4,7 +4,7 @@
 
 A multi-tenant Kubernetes platform for independent application teams, some
 handling cardholder data. It runs locally on kind, and OpenTofu describes the
-equivalent production cluster on EKS. "PCI compliant at the platform layer" meaning
+equivalent production cluster on EKS. It's "PCI compliant at the platform layer" meaning
 the platform provides controls tenants inherit for identity, isolation, segmentation and audit, but cannot make a tenant's
 application compliant. If a team logs a PAN to stdout, that failure is theirs alone and cannot spread.
 
@@ -13,17 +13,15 @@ application compliant. If a team logs a PAN to stdout, that failure is theirs al
 **Namespace per tenant, with cardholder-data tenants pinned to dedicated,
 tainted nodes.**
 
-At 3 tenants growing to 15, namespaces give scoped RBAC, quotas, and policy
-attachment points for almost no operational cost. Pinning is what makes that
-defensible for PCI: the kubelet runs as root and can read every pod on its
-node, so an auditor can place everything sharing a node with cardholder data
-inside the CDE. The reserved nodes carry a label that pins CDE workloads on
-and a taint that keeps everything else off, and since neither reaches a
-tenant's pod spec, a `MutatingAdmissionPolicy` injects the nodeSelector and
-toleration at admission, keyed off the namespace label the chart renders from
-the tenant file's `cde` flag. Leaving that to tenants would make a scope
-boundary depend on every tenant remembering to opt in. `make verify` proves
-both directions.
+Namespaces give scoped RBAC, quotas and policy attachment points for almost
+no operational cost at small tenant counts. The kubelet runs as root and
+reads every pod on its node, so an auditor scopes everything sharing a node
+with cardholder data into the CDE. CDE nodes therefore carry a label that
+draws those workloads and a taint that keeps everything else off. Neither
+belongs in a tenant's pod spec, so a `MutatingAdmissionPolicy` injects the
+nodeSelector and toleration at admission, keyed off the namespace label the
+chart renders from the tenant file's `cde` flag. Leaving it to tenants would
+make a scope boundary depend on opt-in. `make verify` proves both directions.
 
 **Rejected: Kyverno or a mutating webhook.** `MutatingAdmissionPolicy` is GA
 and enabled by default, so pinning is a declaration rather than a controller
@@ -42,14 +40,13 @@ No static credential exists anywhere. The kubeconfig holds the cluster
 address, two CA certificates and an instruction to log in interactively, so it
 can be emailed or committed: no distribution channel, no rotation, no
 inventory of who holds which token, no recall when someone leaves (8.2.1).
-Sessions idle out at 15 minutes (8.2.8) while tokens live 5 and refresh
-silently.
+Sessions idle out at 15 minutes (8.2.8) while tokens live five minutes and
+refresh silently.
 
-[FIX]
-Revocation is the subtle part, since the API server verifies tokens
-offline. Deleting a RoleBinding is immediate and group removal waits out the
-token, but Argo CD self-heal restores a deleted binding within seconds,
-which makes revocation at the identity layer the clean break-glass path.
+The API server verifies tokens offline, so revocation lags. Removing a group
+takes effect when the token expires, under five minutes. Deleting a
+RoleBinding applies at once, but Argo CD self-heal restores it within
+seconds, so the identity provider is the only durable place to cut access.
 
 **Rejected: Dex with a GitHub connector**, because every reviewer would have
 to register their own OAuth application, breaking reproducibility.
@@ -161,8 +158,8 @@ stores and transmits. What follows is the middle bucket.
 [`pci-reference.md`](pci-reference.md) maps the full standard and cites its
 source.
 
-| Control                                                   | Requirement      | Where                                                                   |
-| --------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------- |
+| Control | Requirement | Where |
+| --- | --- | --- |
 | No shared or static credentials, unique per-user identity | 8.2.1            | OIDC login, kubeconfig holds no secret                                  |
 | 15 minute idle re-authentication                          | 8.2.8            | Keycloak session settings                                               |
 | Access by role, administered in the IdP                   | 7.2.1            | Group-bound RBAC                                                        |
