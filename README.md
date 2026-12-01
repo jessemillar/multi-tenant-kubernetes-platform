@@ -21,6 +21,7 @@ else is a CLI tool.
 | [jq](https://jqlang.github.io/jq/download/) | Reads the Keycloak realm, which is the source of truth for users and groups | 1.8.2 |
 | [OpenSSL](https://openssl-library.org/source/) | Generates the local CA and the Keycloak server certificate. Usually already installed | 4.1.0 |
 | [krew](https://krew.sigs.k8s.io/docs/user-guide/setup/install/) | Installs the `oidc-login` kubectl plugin | 0.5.0 |
+| [oidc-login](https://github.com/int128/kubelogin) | The kubectl credential plugin that performs the OIDC browser login | 1.36.4 |
 
 The Kubernetes version does not depend on your `kind` version. The node image
 is pinned by digest in `platform/config.env` and passed to
@@ -29,7 +30,8 @@ platform was built and tested against.
 
 ### Arch Linux
 
-Every tool is in the official repositories:
+Every tool but `oidc-login` is in the official repositories. That one comes
+from krew, covered below.
 
 ```bash
 sudo pacman -S --needed kubectl helm kind opentofu jq cilium-cli krew
