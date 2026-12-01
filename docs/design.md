@@ -173,8 +173,7 @@ stores and transmits. What follows is the middle bucket.
 | Secrets encrypted at rest                                 | 3.5.1            | KMS envelope encryption (production)                                    |
 | Audit logging, 12 month retention                         | 10.2, 10.5.1     | EKS control plane logs (production)                                     |
 
-**The five gaps I would close first.** The rest, with citations, are in
-[`pci-reference.md`](pci-reference.md).
+**The five gaps I would close first.**
 
 - _MFA is not enabled_ (8.4.2), a realm required action in Keycloak, left off
   because enrolling TOTP during a live demo shows nothing architectural.

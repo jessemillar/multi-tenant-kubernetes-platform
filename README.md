@@ -277,5 +277,3 @@ Two things it deliberately leaves alone:
   compliance gaps.
 - [`tofu/README.md`](tofu/README.md) covers the production cluster, resource
   by resource, and what it deliberately leaves out.
-- [`docs/pci-reference.md`](docs/pci-reference.md) maps PCI DSS against this
-  platform and says which requirements are not a platform's to answer.
