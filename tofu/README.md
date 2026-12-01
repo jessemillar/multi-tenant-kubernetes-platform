@@ -83,8 +83,10 @@ cluster does not.
 **No addons.** No Cilium, no Keycloak, no Argo CD. Installing them needs a
 Helm provider authenticated against a cluster that does not exist at plan
 time, which would break the clean plan the brief asks for. In production the
-addons are a second apply against the created cluster. `docs/design.md`
-covers the bootstrap boundary.
+addons are a second apply against the created cluster, and that is where the
+bootstrap boundary falls: something outside the GitOps tier has to install
+Argo CD before Argo CD can manage anything. Locally that something is
+`make up`.
 
 **No IRSA.** `aws_iam_openid_connect_provider` is how a pod assumes AWS
 permissions via its ServiceAccount instead of static access keys, which is
@@ -94,5 +96,8 @@ scaffolding. It becomes necessary with the first addon that calls an AWS API:
 the EBS CSI driver, cluster-autoscaler, external-dns.
 
 **No state backend or state encryption.** This module is planned and never
-applied, so no state file is ever written. See `docs/design.md` for why
-OpenTofu was chosen over Terraform regardless.
+applied, so no state file is ever written. OpenTofu rather than Terraform
+regardless, because state records every resource attribute in plaintext,
+secrets included, and OpenTofu encrypts it client-side. In a PCI environment
+that is a finding waiting to happen, and it is the capability that would
+matter the moment this module was applied for real.
