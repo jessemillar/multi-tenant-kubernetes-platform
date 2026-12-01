@@ -5,8 +5,6 @@ run in a PCI DSS regulated environment. The platform runs locally on
 [kind](https://kind.sigs.k8s.io/), with OpenTofu describing the equivalent
 production cluster on AWS.
 
-See [docs/assignment.md](docs/assignment.md) for the original brief.
-
 ## Prerequisites
 
 Docker must be running, and your user must be in the `docker` group. Everything
