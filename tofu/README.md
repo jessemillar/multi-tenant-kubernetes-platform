@@ -61,9 +61,12 @@ certificate and the API server is told to trust it. EKS requires an issuer on
 publicly trusted HTTPS, so running Keycloak behind a real hostname and a real
 certificate is a production requirement rather than a nicety.
 
-**The Kubernetes versions differ, deliberately.** kind ships 1.37, EKS trails
-upstream on AWS's schedule. Matching them would be cosmetic next to the flag
-divergence above, and would mean chasing AWS's release calendar for nothing.
+**The Kubernetes versions match, deliberately.** Both run 1.37. Parity is not
+cosmetic here: `platform/admission/cde-node-pinning.yaml` is written against
+`admissionregistration.k8s.io/v1`, and MutatingAdmissionPolicy only reached
+`v1` in Kubernetes 1.36. An EKS cluster pinned below that would reject the
+policy outright, leaving the reserved pool tainted against everything and
+pinning nothing onto it.
 
 **The CDE node pool works the same way in both, which it did not always.**
 Worth stating because it was the largest local-versus-production divergence in

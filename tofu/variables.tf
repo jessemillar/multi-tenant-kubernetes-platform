@@ -24,15 +24,22 @@ variable "cluster_name" {
   default     = "platform"
 }
 
-# EKS trails upstream Kubernetes, and AWS controls when a version appears and
-# when it retires. The local kind cluster runs 1.37 because that is what kind
-# ships. The two deliberately do not match: see docs/design.md. Version parity
-# would be cosmetic next to the real divergence, which is that a managed
-# control plane accepts no API server flags at all.
+# Matches the kind cluster, which also runs 1.37.
+#
+# Parity is load-bearing rather than cosmetic.
+# platform/admission/cde-node-pinning.yaml is written against
+# admissionregistration.k8s.io/v1, and MutatingAdmissionPolicy only reached
+# v1 in Kubernetes 1.36. Pinned below that the API does not exist, so the CDE
+# pinning these node groups are built around would not apply at all, and the
+# taint would reserve the pool while shutting the intended workloads out of
+# it.
+#
+# The real divergence from the local cluster is elsewhere: a managed control
+# plane accepts no API server flags.
 variable "kubernetes_version" {
   description = "EKS control plane version."
   type        = string
-  default     = "1.34"
+  default     = "1.37"
 }
 
 variable "vpc_cidr" {

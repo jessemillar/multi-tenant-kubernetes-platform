@@ -83,7 +83,7 @@ OpenTofu will perform the following actions:
           + "PCIScope"  = "connected-to"
           + "Platform"  = "platform"
         }
-      + version                       = "1.34"
+      + version                       = "1.37"
 
       + access_config {
           + authentication_mode                         = "API"
@@ -180,7 +180,7 @@ OpenTofu will perform the following actions:
           + "PCIScope"  = "cde"
           + "Platform"  = "platform"
         }
-      + version                = "1.34"
+      + version                = "1.37"
 
       + node_repair_config (known after apply)
 
@@ -223,7 +223,7 @@ OpenTofu will perform the following actions:
           + "PCIScope"  = "connected-to"
           + "Platform"  = "platform"
         }
-      + version                = "1.34"
+      + version                = "1.37"
 
       + node_repair_config (known after apply)
 
