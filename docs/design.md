@@ -4,16 +4,18 @@
 
 A multi-tenant Kubernetes platform for independent application teams, some
 handling cardholder data. It runs locally on kind, and OpenTofu describes the
-equivalent production cluster on EKS. It's "PCI compliant at the platform layer" meaning
-the platform provides controls tenants inherit for identity, isolation, segmentation and audit, but cannot make a tenant's
-application compliant. If a team logs a PAN to stdout, that failure is theirs alone and cannot spread.
+equivalent production cluster on EKS. "PCI compliant at the platform layer"
+means the platform supplies the controls tenants inherit for identity,
+isolation, segmentation, and audit, not that it can make a tenant's
+application compliant. If a team logs a PAN to stdout, that failure is theirs
+alone and cannot spread.
 
 ## Tenancy
 
 **Namespace per tenant, with cardholder-data tenants pinned to dedicated,
 tainted nodes.**
 
-Namespaces give scoped RBAC, quotas and policy attachment points for almost
+Namespaces give scoped RBAC, quotas, and policy attachment points for almost
 no operational cost at small tenant counts. The kubelet runs as root and
 reads every pod on its node, so an auditor scopes everything sharing a node
 with cardholder data into the CDE. CDE nodes therefore carry a label that
@@ -28,7 +30,7 @@ and enabled by default, so pinning is a declaration rather than a controller
 to run and certificates to rotate.
 
 **Rejected: cluster per tenant.** Correct at thousands. At 15 it multiplies
-control planes, upgrades and certificate rotations fifteenfold, for isolation
+control planes, upgrades, and certificate rotations fifteenfold, for isolation
 pinning already provides.
 
 ## Authentication
@@ -37,7 +39,7 @@ pinning already provides.
 authenticating through the `oidc-login` plugin.**
 
 No static credential exists anywhere. The kubeconfig holds the cluster
-address, two CA certificates and an instruction to log in interactively, so it
+address, two CA certificates, and an instruction to log in interactively, so it
 can be emailed or committed: no distribution channel, no rotation, no
 inventory of who holds which token, no recall when someone leaves (8.2.1).
 Sessions idle out at 15 minutes (8.2.8) while tokens live five minutes and
@@ -86,19 +88,18 @@ duplicating the first is another component to patch and defend to an auditor.
 **Default deny, both directions, on every tenant namespace, enforced by
 Cilium.**
 
-kindnet, kind's default, does not implement NetworkPolicy at all: the policy
-is accepted, stored, and enforces nothing. Enforcement belongs to the CNI, so
-`make verify` sends real packets, asserting that cross-tenant traffic fails
-and same-namespace traffic succeeds, since a blocked-only test would also pass
-against a CNI dropping everything. An exception takes a reviewed change to two
-tenant files, ingress on the receiver and egress on the sender, so neither
-tenant can open a path alone. CDE tenants get no internet egress, and
-elsewhere the allowance subtracts the RFC 1918 ranges.
+kindnet, kind's default, accepts a NetworkPolicy, stores it, and enforces
+nothing. Enforcement is a property of the CNI rather than of the stored
+object, so `make verify` sends real packets: cross-tenant traffic must fail
+and same-namespace traffic must succeed. An exception needs ingress on the
+receiver and egress on the sender, so neither tenant can open a path alone.
+CDE tenants get no internet egress, and other tenants reach the internet
+minus the RFC 1918 ranges.
 
 ## Onboarding and offboarding
 
 **A tenant is a file: `tenants/<name>.yaml`**, expanding into a namespace,
-quota, LimitRange, RBAC bindings, default-deny policies and Pod Security
+quota, LimitRange, RBAC bindings, default-deny policies, and Pod Security
 Admission at `restricted`. A tenant accepting every default is one line. An
 Argo CD ApplicationSet with a git generator over `tenants/` turns each file
 into an Application, so the commit onboards and deleting the file offboards,
@@ -137,7 +138,7 @@ one issuer, so `--authentication-config` and multiple JWT authenticators are
 what allow a realm per tenant, or a tenant federating its own corporate
 identity provider. Before that, one realm holding a group per tenant becomes
 an administrative bottleneck. And one Argo CD runs out of room, repo-server
-first, since it clones, renders and diffs every multi-source Application.
+first, since it clones, renders, and diffs every multi-source Application.
 
 At 5,000, namespace-per-tenant on one cluster is the wrong shape, because
 one API server and one etcd are a shared failure domain for 5,000 unrelated
