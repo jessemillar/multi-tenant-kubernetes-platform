@@ -90,16 +90,20 @@ quota:
 # obviously point at the quota.
 #
 # Twenty pods at the default 50m request is 1 core, half the quota, so a
-# tenant deploying ordinary workloads never hits the ceiling by accident. The
-# per-container maximum sits below the namespace total on purpose: one
-# container cannot consume the whole tenant's allowance.
+# tenant deploying ordinary workloads never hits the ceiling by accident.
+#
+# The per-container maximum is half the requests quota above, deliberately
+# rather than incidentally. A LimitRange max caps a container's request as
+# well as its limit, so a ceiling equal to the quota would let one container
+# reserve everything the tenant is guaranteed and leave nothing schedulable
+# beside it. Half means a tenant always has room for a second workload.
 limits:
   defaultRequestCpu: 50m
   defaultRequestMemory: 64Mi
   defaultLimitCpu: 500m
   defaultLimitMemory: 512Mi
-  maxCpu: "2"
-  maxMemory: 4Gi
+  maxCpu: "1"
+  maxMemory: 2Gi
 
 network:
   # Namespaces this tenant may receive traffic from, beyond its own. Empty

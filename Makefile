@@ -1,5 +1,7 @@
-# Interface to the platform. Targets stay thin on purpose: anything that grows
-# past a couple of commands belongs in scripts/ and gets called from here.
+# Interface to the platform. Anything that drives the cluster lives in
+# scripts/ and is called from a one-line target here. Targets that only guard
+# their arguments and write a tenant file stay inline, which is why onboard
+# and offboard are the long ones.
 
 # Pinned component versions. Plain KEY=value, so it parses as Make syntax here
 # and can be sourced by scripts/ too.

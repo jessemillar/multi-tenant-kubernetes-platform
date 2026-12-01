@@ -14,7 +14,7 @@ operator:
   image:
     pullPolicy: IfNotPresent
   # Defaults to 2 with anti-affinity across nodes. One is plenty for a
-  # three-node laptop cluster and leaves more headroom for tenant workloads.
+  # four-node laptop cluster and leaves more headroom for tenant workloads.
   replicas: 1
 
 ipam:

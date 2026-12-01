@@ -55,8 +55,9 @@ spec:
         cpu: {{ .Values.limits.defaultLimitCpu | quote }}
         memory: {{ .Values.limits.defaultLimitMemory | quote }}
 
-      # Ceiling for a single container, set below the namespace total so one
-      # container cannot consume the tenant's entire allowance.
+      # Ceiling for a single container, half the namespace requests quota.
+      # This caps the request as well as the limit, so at the full quota one
+      # container could reserve everything the tenant is guaranteed.
       max:
         cpu: {{ .Values.limits.maxCpu | quote }}
         memory: {{ .Values.limits.maxMemory | quote }}

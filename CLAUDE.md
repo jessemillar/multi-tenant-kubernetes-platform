@@ -25,8 +25,14 @@ represents a tenant kubeconfig.
 
 ## The Makefile is an interface, not an implementation
 
-Targets stay thin. Anything with a conditional, a loop, or more than about
-three commands moves into `scripts/` and gets called from a one-line target.
+Anything that drives the cluster moves into `scripts/` and is called from a
+one-line target. `up`, `status`, `verify` and `keycloak` are each one line
+for that reason.
+
+Targets that only guard their arguments and write a file stay inline, which
+is why `onboard` and `offboard` are the long ones. Both are a few guards and
+a `printf`, and moving them would put the shape of a tenant file an
+indirection away from the target that documents it.
 
 `make help` is the discoverable entry point and every target carries a `##`
 description.
