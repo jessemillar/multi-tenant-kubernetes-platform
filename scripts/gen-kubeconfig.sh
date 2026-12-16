@@ -21,6 +21,12 @@
 # a short-lived token is cached outside this file. Delete that cache and the
 # kubeconfig alone gets you a fresh login prompt, not access.
 #
+# The cache is per user, which it is not by default. `oidc-login` keys its
+# cache on the issuer URL and client ID, so every tenant kubeconfig here would
+# otherwise share one entry, and the second person to use the cluster would
+# silently inherit the first person's token: no browser, no prompt, and a
+# Forbidden error naming an identity they never logged in as.
+#
 # Usage: scripts/gen-kubeconfig.sh <username>
 
 set -euo pipefail
@@ -97,6 +103,11 @@ users:
           - --oidc-issuer-url=$ISSUER
           - --oidc-client-id=kubernetes
           - --certificate-authority-data=$KEYCLOAK_CA_DATA
+          # Without this every tenant kubeconfig shares one cache entry, keyed
+          # on issuer and client ID rather than on the user, and whoever logs
+          # in first lends their token to everyone after them. See the note at
+          # the top of this script.
+          - --token-cache-dir=$REPO_ROOT/.local/oidc-cache-$USER_NAME
         interactiveMode: IfAvailable
 EOF
 
