@@ -21,11 +21,25 @@
 # a short-lived token is cached outside this file. Delete that cache and the
 # kubeconfig alone gets you a fresh login prompt, not access.
 #
-# The cache is per user, which it is not by default. `oidc-login` keys its
-# cache on the issuer URL and client ID, so every tenant kubeconfig here would
-# otherwise share one entry, and the second person to use the cluster would
-# silently inherit the first person's token: no browser, no prompt, and a
-# Forbidden error naming an identity they never logged in as.
+# Switching identity on one machine takes two separate fixes below, because
+# two different things cache a login and either one alone hands the next user
+# the previous user's identity. Both were found the same way, by a Forbidden
+# error naming a user nobody had logged in as.
+#
+# The first is kubectl's token cache, which is per user here and is not by
+# default. `oidc-login` keys it on the issuer URL and client ID, so every
+# tenant kubeconfig would otherwise share one entry and the second person to
+# use the cluster would silently inherit the first person's token, with no
+# browser and no prompt.
+#
+# The second is Keycloak's own SSO session. With the cache split, a browser
+# does open, but the session cookie from the previous login is still in it, so
+# Keycloak skips the login form and issues a fresh token for whoever is
+# already signed in. That is worse than the cache problem rather than better,
+# because the token is new and valid and looks like a successful login.
+# `prompt=login` is the OIDC parameter that forbids answering from an existing
+# session, so the form is always shown. It costs nothing on a token refresh,
+# which uses the refresh token and never opens a browser.
 #
 # Usage: scripts/gen-kubeconfig.sh <username>
 
@@ -108,6 +122,10 @@ users:
           # in first lends their token to everyone after them. See the note at
           # the top of this script.
           - --token-cache-dir=$REPO_ROOT/.local/oidc-cache-$USER_NAME
+          # And without this the browser answers from Keycloak's existing SSO
+          # session instead of asking, so the new token names the previous
+          # user. Also at the top of this script.
+          - --oidc-auth-request-extra-params=prompt=login
         interactiveMode: IfAvailable
 EOF
 
