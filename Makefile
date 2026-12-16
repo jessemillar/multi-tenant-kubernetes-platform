@@ -73,21 +73,32 @@ cilium: ## Install the CNI that actually enforces NetworkPolicy
 argocd: ## Install Argo CD and the tenant ApplicationSet
 	./scripts/install-argocd.sh
 
-refresh: ## Re-run the tenant ApplicationSet's generator now instead of on its next poll
+refresh: ## Re-read tenants/ now instead of on the next poll
 # Named for what it is in Argo CD's own vocabulary. A *sync* applies desired
-# state to live state, and this does not do that. It annotates the
-# ApplicationSet so its git generator re-reads tenants/, which is what notices
-# a file added or removed. The Applications it then generates sync themselves,
-# because their sync policy is automated, which is why the outcome looks like
-# a sync from outside.
+# state to live state, and this does not do that. It tells Argo CD to re-read
+# git. The Applications then sync themselves, because their sync policy is
+# automated, which is why the outcome looks like a sync from outside.
 #
-# So this accelerates generator-level change. An edit to an existing tenant's
-# values is owned by that Application's own reconciliation interval instead,
-# which is a different loop and not this one.
+# Two annotations, because there are two loops and a tenant change can land in
+# either. The ApplicationSet's git generator notices a file added or removed.
+# Each Application notices its own values file changing, and nothing the
+# generator does will prompt it: the generator passes only the tenant name and
+# references the values file by path, so flipping `cde` renders a
+# byte-identical Application and leaves the generator with nothing to do.
+# Annotating only the ApplicationSet made onboarding fast and left an edit to
+# an existing tenant waiting out its reconciliation interval, which is
+# timeout.reconciliation plus jitter in argocd-cm, 120 to 180 seconds here.
 #
-# The git generator polls, so an onboard or offboard takes a couple of minutes
-# to appear. Measured on this cluster: 132 seconds unprompted, under 5 with
-# this annotation.
+# The Applications are selected by the label the ApplicationSet stamps on
+# them, so there is no list of tenants to keep in step. A selector matching
+# nothing exits 0, so this is safe before the first tenant exists.
+#
+# refresh=hard rather than normal, which also drops the repo-server's cached
+# manifests for the revision. normal is enough whenever the commit SHA
+# changed, and hard is also right after a force-push that reused one.
+#
+# Measured on this cluster: an onboard takes 132 seconds unprompted and under
+# 5 with this, and a values edit took 144 seconds unprompted.
 #
 # Only useful because nothing can call into a laptop. In production a webhook
 # from the git provider does this on every push and the delay disappears, so
@@ -98,6 +109,8 @@ refresh: ## Re-run the tenant ApplicationSet's generator now instead of on its n
 # which is what an emergency usually is. See docs/design.md.
 	kubectl -n argocd annotate applicationset tenants \
 		argocd.argoproj.io/application-set-refresh=true --overwrite
+	kubectl -n argocd annotate app -l platform.local/managed-by=platform \
+		argocd.argoproj.io/refresh=hard --overwrite
 
 keycloak: ## Deploy the identity provider
 	./scripts/install-keycloak.sh
