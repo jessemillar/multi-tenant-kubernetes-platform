@@ -29,6 +29,10 @@
       "path": "/tenant-compycore"
     },
     {
+      "name": "tenant-akuity",
+      "path": "/tenant-akuity"
+    },
+    {
       "name": "tenant-globex",
       "path": "/tenant-globex"
     }
@@ -102,9 +106,7 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/tenant-compycore"
-      ]
+      "groups": ["/tenant-compycore"]
     },
     {
       "username": "bob",
@@ -120,9 +122,23 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/tenant-globex"
-      ]
+      "groups": ["/tenant-globex"]
+    },
+    {
+      "username": "joe",
+      "email": "joe@akuity.example",
+      "firstName": "Joe",
+      "lastName": "Jacobs",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Tenant-Demo-2026",
+          "temporary": false
+        }
+      ],
+      "groups": ["/tenant-akuity"]
     },
     {
       "username": "pat",
@@ -138,9 +154,7 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/platform-admins"
-      ]
+      "groups": ["/platform-admins"]
     }
   ]
 }
