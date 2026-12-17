@@ -23,10 +23,10 @@ terraform {
 # Second, and less obvious: no data sources. A `data` block is resolved during
 # plan by calling AWS, so a single `aws_availability_zones` or
 # `aws_caller_identity` lookup reintroduces the credential requirement that
-# the flags just removed. That is why the availability zones and the OIDC
-# thumbprint below are literals rather than lookups, and it is the reason this
-# module is hand-written instead of wrapping terraform-aws-modules/eks, which
-# resolves both of those as data sources.
+# the flags just removed. That is why the availability zones below are
+# literals rather than lookups, and it is the reason this module is
+# hand-written instead of wrapping terraform-aws-modules/eks, which resolves
+# both of those as data sources.
 provider "aws" {
   region = var.region
 
